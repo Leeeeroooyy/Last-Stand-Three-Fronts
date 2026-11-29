@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c79d5bf1fedfe3e42bc89f0761a2bfe5, type: 3}
+  m_Name: AudioLibrary
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Audio.AudioLibrary
+  masterVolume: 0.8
+  meleeHit:
+  - {fileID: 8300000, guid: 6c05730227dc0da4493a712608bdd7b3, type: 3}
+  - {fileID: 8300000, guid: 51d09b55b6fb39f40b87a20fcd540f78, type: 3}
+  - {fileID: 8300000, guid: 6b4a8bb19f720634e91f177ea1356dac, type: 3}
+  - {fileID: 8300000, guid: ef39fa3fd7f41b7478091a9098d39adb, type: 3}
+  - {fileID: 8300000, guid: 2352a22992d6a4d489baa0aa5639eac9, type: 3}
+  projectileHit:
+  - {fileID: 8300000, guid: 9e7e54357af46f14a94e9c4f681de25b, type: 3}
+  - {fileID: 8300000, guid: 30043f2b0ba1d8248ade87d50c9734d4, type: 3}
+  - {fileID: 8300000, guid: c95f734386e29704da13ed5f9bf21262, type: 3}
+  - {fileID: 8300000, guid: ada8b619a97fb9847977d6910d0e2253, type: 3}
+  - {fileID: 8300000, guid: e20cc0f5a27d67a48b1c824be43d334d, type: 3}
+  structureHit:
+  - {fileID: 8300000, guid: 68ed935f861711d4ca80480c6fa50006, type: 3}
+  - {fileID: 8300000, guid: 8d24f27d33d56a643ac8892b92f417fb, type: 3}
+  - {fileID: 8300000, guid: a0326138cb03e674b95b2e7f411c9186, type: 3}
+  - {fileID: 8300000, guid: e499ff8d6f870fd4db46f22da050aa32, type: 3}
+  - {fileID: 8300000, guid: 60c61ca675cb04e4aba0306cb4ca6191, type: 3}
+  unitDeath:
+  - {fileID: 8300000, guid: 502a21f1cb7f331488be3dbae2d09452, type: 3}
+  - {fileID: 8300000, guid: dc619160d2c9b44439045e7c35f49acb, type: 3}
+  - {fileID: 8300000, guid: eb820782b316c1841808bafc26696a87, type: 3}
+  - {fileID: 8300000, guid: bed2557c3f3bf2c4089876cb731f76a6, type: 3}
+  - {fileID: 8300000, guid: 6d8262541d3c78a47901a4fae159c724, type: 3}
+  structureDestroyed:
+  - {fileID: 8300000, guid: 320e76c3840607a4ba5bf76065e5ee1d, type: 3}
+  - {fileID: 8300000, guid: 9dbbd937b4756b74db2d1de8167f1c94, type: 3}
+  - {fileID: 8300000, guid: 1749c20d640871c468301a3cca6aa362, type: 3}
+  - {fileID: 8300000, guid: be78a1dc0531e444da101cf18764d117, type: 3}
+  - {fileID: 8300000, guid: 013ddef484dda6d4aaa74d1811444c64, type: 3}
+  abilityCast:
+  - {fileID: 8300000, guid: b2627be8197ebad4a8de9e39407753c8, type: 3}
+  - {fileID: 8300000, guid: 5919ab91677a5a947bbfbef621eb27d2, type: 3}
+  - {fileID: 8300000, guid: 51f9517176f89be458e42bcd347d1183, type: 3}
+  - {fileID: 8300000, guid: 8753085d7d1b291488866efd7462868b, type: 3}
+  footstep:
+  - {fileID: 8300000, guid: ccdf5d12b09eca045b41b22c92ac45e9, type: 3}
+  - {fileID: 8300000, guid: 5d6b34bfb616e9b47942d9b359ce2bad, type: 3}
+  - {fileID: 8300000, guid: 7eb0fd806ee7f9f4bac47d1b9bbd944f, type: 3}
+  - {fileID: 8300000, guid: 9340b044f04ba0f409f50b8d25e46f89, type: 3}
+  - {fileID: 8300000, guid: fc12c6a92da17d64ca63d30f20b7c5f5, type: 3}
+  uiClick:
+  - {fileID: 8300000, guid: 78bc65c070d11e2429b31f3688b66dfe, type: 3}
+  uiError:
+  - {fileID: 8300000, guid: e506297282156674f9b614c4d5938e14, type: 3}

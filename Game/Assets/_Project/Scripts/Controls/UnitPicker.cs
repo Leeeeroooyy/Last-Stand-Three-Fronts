@@ -4,56 +4,96 @@ using UnityEngine;
 namespace LastStand.Controls
 {
     /// <summary>
-    /// Выбор юнита под курсором без коллайдеров: луч проверяется против вертикального «цилиндра» юнита.
-    /// Небольшой запас делает клик по мелким крипам удобным.
+    /// Выбор юнита под курсором в экранных координатах, как в Dota 2.
+    /// Хитбокс — проекция габаритов модели (<see cref="Unit.ModelBounds"/>) на экран плюс полоска здоровья,
+    /// с запасом и минимальным размером в пикселях, чтобы мелкие и далёкие юниты легко выбирались при любом зуме.
+    /// При перекрытии побеждают герои и крипы (а не постройка за ними), затем — тот, к чьему центру курсор ближе.
     /// </summary>
     public static class UnitPicker
     {
-        public static Unit Pick(Ray ray, float padding = 0.35f, Unit ignore = null)
+        /// <summary>Размеры заданы для экрана высотой 1080 px и масштабируются под разрешение.</summary>
+        private const float ReferenceHeight = 1080f;
+        private const float Padding = 8f;
+        private const float StructurePadding = 4f;
+        private const float BarReach = 10f;
+        private static readonly Vector2 MinHeroSize = new Vector2(46f, 74f);
+        private static readonly Vector2 MinCreepSize = new Vector2(38f, 54f);
+
+        public static Unit Pick(Camera camera, Vector2 screenPoint, Unit ignore = null)
         {
             Unit best = null;
-            float bestT = float.MaxValue;
+            int bestTier = int.MaxValue;
+            float bestScore = float.MaxValue;
             var units = UnitRegistry.All;
             for (int i = 0; i < units.Count; i++)
             {
                 Unit u = units[i];
                 if (u == ignore || !u.IsAlive)
                     continue;
+                if (!TryGetScreenRect(camera, u, out Rect rect) || !rect.Contains(screenPoint))
+                    continue;
 
-                Vector3 bottom = u.Position;
-                float height = Mathf.Max(1.2f, u.BarHeight - 0.6f);
-                float radius = u.Radius + (u.IsStructure ? 0f : padding);
-                if (RayVsSegment(ray, bottom, bottom + Vector3.up * height, out float t, out float distance) &&
-                    distance <= radius && t < bestT)
+                int tier = u.IsStructure ? 1 : 0;
+                Vector2 d = screenPoint - rect.center;
+                float nx = d.x / Mathf.Max(1f, rect.width * 0.5f);
+                float ny = d.y / Mathf.Max(1f, rect.height * 0.5f);
+                float score = nx * nx + ny * ny;
+                if (tier < bestTier || (tier == bestTier && score < bestScore))
                 {
-                    bestT = t;
                     best = u;
+                    bestTier = tier;
+                    bestScore = score;
                 }
             }
             return best;
         }
 
-        /// <summary>Ближайшие точки луча и отрезка. t — параметр на луче, distance — расстояние между ними.</summary>
-        private static bool RayVsSegment(Ray ray, Vector3 a, Vector3 b, out float t, out float distance)
+        /// <summary>Экранный прямоугольник хитбокса юнита. false — юнит за камерой.</summary>
+        public static bool TryGetScreenRect(Camera camera, Unit unit, out Rect rect)
         {
-            Vector3 d1 = ray.direction;
-            Vector3 d2 = b - a;
-            Vector3 r = ray.origin - a;
-            float aa = Vector3.Dot(d1, d1);
-            float ee = Vector3.Dot(d2, d2);
-            float f = Vector3.Dot(d2, r);
-            float c = Vector3.Dot(d1, r);
-            float bb = Vector3.Dot(d1, d2);
-            float denom = aa * ee - bb * bb;
+            rect = default;
+            Bounds b = unit.ModelBounds;
+            Matrix4x4 m = unit.transform.localToWorldMatrix;
+            Vector3 c = b.center, e = b.extents;
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue);
+            Vector2 max = new Vector2(float.MinValue, float.MinValue);
 
-            float s = denom > 1e-6f ? Mathf.Clamp((bb * f - c * ee) / denom, 0f, 10000f) : 0f;
-            float u = Mathf.Clamp01((bb * s + f) / ee);
-            s = Mathf.Max(0f, (bb * u - c) / aa);
+            for (int k = 0; k < 8; k++)
+            {
+                var corner = new Vector3(
+                    c.x + ((k & 1) == 0 ? -e.x : e.x),
+                    c.y + ((k & 2) == 0 ? -e.y : e.y),
+                    c.z + ((k & 4) == 0 ? -e.z : e.z));
+                Vector3 s = camera.WorldToScreenPoint(m.MultiplyPoint3x4(corner));
+                if (s.z <= 0f)
+                    return false;
+                min = Vector2.Min(min, s);
+                max = Vector2.Max(max, s);
+            }
 
-            Vector3 p1 = ray.origin + d1 * s;
-            Vector3 p2 = a + d2 * u;
-            t = s;
-            distance = Vector3.Distance(p1, p2);
+            float scale = Screen.height / ReferenceHeight;
+
+            // Клик по полоске здоровья тоже выбирает юнита.
+            Vector3 bar = camera.WorldToScreenPoint(unit.Position + Vector3.up * unit.BarHeight);
+            if (bar.z > 0f)
+                max.y = Mathf.Max(max.y, bar.y + BarReach * scale);
+
+            // Запас и минимальный размер (мелкие крипы при максимальном отдалении).
+            float pad = (unit.IsStructure ? StructurePadding : Padding) * scale;
+            min -= new Vector2(pad, pad);
+            max += new Vector2(pad, pad);
+            if (!unit.IsStructure)
+            {
+                Vector2 minSize = (unit.IsHero ? MinHeroSize : MinCreepSize) * scale;
+                Vector2 center = (min + max) * 0.5f;
+                Vector2 half = Vector2.Max((max - min) * 0.5f, minSize * 0.5f);
+                // Растягиваем от земли вверх, чтобы хитбокс не уходил под ноги юнита.
+                float bottom = min.y;
+                min = new Vector2(center.x - half.x, bottom);
+                max = new Vector2(center.x + half.x, Mathf.Max(max.y, bottom + half.y * 2f));
+            }
+
+            rect = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
             return true;
         }
     }

@@ -76,6 +76,8 @@ namespace LastStand.Abilities
         public TeamFilter targetTeam = TeamFilter.Enemies;
         [Tooltip("Время каста до срабатывания, с.")]
         public float castPoint = 0.25f;
+        [Tooltip("Состояние аниматора героя для этой способности (пусто — общая анимация каста).")]
+        public string castAnimation = "";
         public float[] manaCost = { 100f };
         public float[] cooldown = { 10f };
         [Tooltip("Дальность применения, м.")]

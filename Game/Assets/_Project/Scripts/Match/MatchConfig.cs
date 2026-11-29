@@ -1,3 +1,4 @@
+using LastStand.Audio;
 using LastStand.Core;
 using LastStand.Creeps;
 using LastStand.Heroes;
@@ -56,6 +57,9 @@ namespace LastStand.Match
         [Header("Эффекты")]
         public GameObject structureDestroyedVfx;
         public GameObject unitDeathVfx;
+
+        [Header("Звук")]
+        public AudioLibrary audio;
 
         public UnitStats TowerStats(int tier) =>
             towerStats[Mathf.Clamp(tier - 1, 0, towerStats.Length - 1)];

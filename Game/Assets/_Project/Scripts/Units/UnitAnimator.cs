@@ -1,19 +1,31 @@
+using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
 
 namespace LastStand.Units
 {
     /// <summary>
-    /// Процедурная анимация для low-poly заглушек без скелета: шаги, замах оружием, каст, прыжок, смерть.
-    /// Когда появятся модели с анимациями, этот компонент заменится на Animator с теми же вызовами.
+    /// Анимация юнита. Если у модели есть Animator (персонажи KayKit) — управляет им параметрами
+    /// (скорость, атака, каст, прыжок, смерть). Иначе — процедурная анимация low-poly заглушек:
+    /// шаги, замах оружием, каст, прыжок, смерть. Внешние вызовы одинаковы в обоих режимах.
     /// </summary>
     [RequireComponent(typeof(Unit))]
     [DisallowMultipleComponent]
     public sealed class UnitAnimator : MonoBehaviour
     {
+        private static readonly int SpeedId = Animator.StringToHash("Speed");
+        private static readonly int RunSpeedId = Animator.StringToHash("RunSpeed");
+        private static readonly int AttackSpeedId = Animator.StringToHash("AttackSpeed");
+        private static readonly int CastSpeedId = Animator.StringToHash("CastSpeed");
+        private static readonly int AttackId = Animator.StringToHash("Attack");
+        private static readonly int CastId = Animator.StringToHash("Cast");
+        private static readonly int DeadId = Animator.StringToHash("Dead");
+        private static readonly int AirId = Animator.StringToHash("Air");
+        private static readonly int IdleState = Animator.StringToHash("Idle");
+
         [Tooltip("Корень визуальной модели (смещается и наклоняется).")]
         [SerializeField] private Transform model;
-        [Tooltip("Шарнир оружия (вращается при атаке).")]
+        [Tooltip("Шарнир оружия (вращается при атаке, только для заглушек).")]
         [SerializeField] private Transform weaponPivot;
         [SerializeField] private Vector3 swingAxis = Vector3.right;
         [SerializeField] private float swingBackAngle = -75f;
@@ -22,6 +34,19 @@ namespace LastStand.Units
         [SerializeField] private float stepLength = 1.6f;
         [SerializeField] private float leanAngle = 6f;
         [SerializeField] private float deathSink = 1.4f;
+
+        [Header("Персонаж с Animator")]
+        [SerializeField] private Animator characterAnimator;
+        [Tooltip("Секунда клипа атаки, когда оружие попадает: под неё подгоняется скорость клипа.")]
+        [SerializeField] private float attackImpactTime = 0.45f;
+        [SerializeField] private float castImpactTime = 0.35f;
+        [Tooltip("Состояния аниматора для отдельных способностей (AbilityDefinition.castAnimation) и момент срабатывания в клипе, с.")]
+        [SerializeField] private string[] castStateNames = new string[0];
+        [SerializeField] private float[] castStateImpacts = new float[0];
+        [Tooltip("Скорость движения, при которой клип бега не скользит, м/с.")]
+        [SerializeField] private float runAnimSpeed = 5.5f;
+        [Tooltip("Звук шагов (только герой игрока, чтобы не шуметь толпой крипов).")]
+        [SerializeField] private bool footsteps;
 
         private Unit unit;
         private UnitMotor motor;
@@ -38,8 +63,10 @@ namespace LastStand.Units
         private float deathStart = -1f;
         private float airHeight;
         private float hitFlash;
+        private float stepDistance;
 
         public Transform Model => model;
+        public bool HasCharacterAnimator => characterAnimator != null;
 
         public void Configure(Transform modelRoot, Transform weapon)
         {
@@ -53,6 +80,8 @@ namespace LastStand.Units
             unit = GetComponent<Unit>();
             motor = GetComponent<UnitMotor>();
             CacheBase();
+            if (characterAnimator != null)
+                characterAnimator.applyRootMotion = false;
         }
 
         private void CacheBase()
@@ -84,24 +113,74 @@ namespace LastStand.Units
         {
             attackStart = Time.time;
             attackWindup = Mathf.Max(0.05f, windup);
+            if (characterAnimator != null)
+            {
+                // Клип ускоряется/замедляется так, чтобы удар в анимации совпал с концом замаха.
+                characterAnimator.SetFloat(AttackSpeedId, Mathf.Clamp(attackImpactTime / attackWindup, 0.5f, 4f));
+                characterAnimator.SetTrigger(AttackId);
+            }
         }
 
-        public void CancelAttack() => attackStart = -10f;
+        public void CancelAttack()
+        {
+            attackStart = -10f;
+            if (characterAnimator != null && unit.IsAlive)
+            {
+                characterAnimator.ResetTrigger(AttackId);
+                characterAnimator.CrossFadeInFixedTime(IdleState, 0.1f);
+            }
+        }
 
-        public void PlayCast(float duration)
+        /// <summary>
+        /// Анимация каста. animation — состояние аниматора конкретной способности (если есть у модели),
+        /// иначе общий каст. Клип подгоняется так, чтобы его «пик» пришёлся на момент срабатывания.
+        /// </summary>
+        public void PlayCast(float duration, string animation = null)
         {
             castStart = Time.time;
             castDuration = Mathf.Max(0.15f, duration);
+            if (characterAnimator == null)
+                return;
+
+            // Мгновенные способности (castPoint ≈ 0) не разгоняем до мельтешения: минимум ~0.35 с на жест.
+            float window = Mathf.Max(duration, 0.35f);
+            int index = string.IsNullOrEmpty(animation) ? -1 : System.Array.IndexOf(castStateNames, animation);
+            int hash = index >= 0 ? Animator.StringToHash(animation) : 0;
+            if (index >= 0 && characterAnimator.HasState(0, hash))
+            {
+                float impact = index < castStateImpacts.Length ? castStateImpacts[index] : castImpactTime;
+                characterAnimator.SetFloat(CastSpeedId, Mathf.Clamp(impact / window, 0.8f, 3f));
+                characterAnimator.CrossFadeInFixedTime(hash, 0.06f);
+                return;
+            }
+            characterAnimator.SetFloat(CastSpeedId, Mathf.Clamp(castImpactTime / window, 0.8f, 3f));
+            characterAnimator.SetTrigger(CastId);
         }
 
-        public void SetAirHeight(float height) => airHeight = height;
+        public void SetAirHeight(float height)
+        {
+            airHeight = height;
+            if (characterAnimator != null)
+                characterAnimator.SetBool(AirId, height > 0.05f);
+        }
 
-        private void OnDied(Unit u, Unit killer) => deathStart = Time.time;
+        private void OnDied(Unit u, Unit killer)
+        {
+            deathStart = Time.time;
+            if (characterAnimator != null)
+                characterAnimator.SetBool(DeadId, true);
+        }
 
         private void OnRevived(Unit u)
         {
             deathStart = -1f;
             attackStart = castStart = -10f;
+            if (characterAnimator != null)
+            {
+                characterAnimator.Rebind();
+                characterAnimator.SetBool(DeadId, false);
+                characterAnimator.Update(0f);
+            }
         }
 
         private void OnDamaged(Unit u, DamageInfo info, float amount)
@@ -115,6 +194,20 @@ namespace LastStand.Units
                 return;
 
             float dt = Time.deltaTime;
+            float speed = motor != null && unit.IsAlive ? CombatMath.Flat(motor.Velocity).magnitude : 0f;
+            UpdateFootsteps(speed * dt);
+
+            if (characterAnimator != null)
+            {
+                characterAnimator.SetFloat(SpeedId, speed);
+                characterAnimator.SetFloat(RunSpeedId, Mathf.Clamp(speed / Mathf.Max(0.5f, runAnimSpeed), 0.6f, 1.8f));
+                Vector3 p = modelBasePos + Vector3.up * airHeight;
+                if (deathStart >= 0f)
+                    p += Vector3.down * (deathSink * Mathf.Clamp01((Time.time - deathStart - 1.6f) / 1.6f));
+                model.localPosition = p;
+                return;
+            }
+
             Vector3 pos = modelBasePos;
             Quaternion rot = modelBaseRot;
 
@@ -129,7 +222,6 @@ namespace LastStand.Units
             }
 
             // Ходьба: подпрыгивание и наклон вперёд по скорости.
-            float speed = motor != null ? CombatMath.Flat(motor.Velocity).magnitude : 0f;
             walkPhase += speed / Mathf.Max(0.1f, stepLength) * Mathf.PI * dt;
             float moving = Mathf.Clamp01(speed / Mathf.Max(0.1f, unit.MoveSpeed));
             pos.y += Mathf.Abs(Mathf.Sin(walkPhase)) * bobAmplitude * moving;
@@ -150,6 +242,18 @@ namespace LastStand.Units
 
             if (weaponPivot != null)
                 weaponPivot.localRotation = weaponBaseRot * Quaternion.AngleAxis(WeaponAngle() - castPose * 60f, swingAxis);
+        }
+
+        private void UpdateFootsteps(float moved)
+        {
+            if (!footsteps || airHeight > 0.05f)
+                return;
+            stepDistance += moved;
+            if (stepDistance >= stepLength)
+            {
+                stepDistance = 0f;
+                GameAudio.PlayFootstep(unit.Position);
+            }
         }
 
         private float WeaponAngle()

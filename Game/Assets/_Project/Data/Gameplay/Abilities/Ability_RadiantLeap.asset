@@ -21,6 +21,7 @@ MonoBehaviour:
   targeting: 2
   targetTeam: 0
   castPoint: 0.15
+  castAnimation: Skill_Leap
   manaCost:
   - 80
   cooldown:
