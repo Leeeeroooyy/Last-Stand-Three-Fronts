@@ -190,6 +190,15 @@ namespace LastStand.Units
             float t = 0f;
             while (t < 1f)
             {
+                // Погиб в полёте — тело падает на месте, агент остаётся выключенным (его выключил UnitDeathHandler).
+                if (!unit.IsAlive)
+                {
+                    if (animator != null) animator.SetAirHeight(0f);
+                    IsDashing = false;
+                    dashRoutine = null;
+                    yield break;
+                }
+
                 t = Mathf.Min(1f, t + Time.deltaTime / duration);
                 transform.position = Vector3.Lerp(start, end, t);
                 if (animator != null) animator.SetAirHeight(arcHeight * 4f * t * (1f - t));
@@ -197,10 +206,12 @@ namespace LastStand.Units
             }
 
             if (animator != null) animator.SetAirHeight(0f);
-            agent.enabled = true;
-            agent.Warp(end);
             IsDashing = false;
             dashRoutine = null;
+            if (!unit.IsAlive)
+                yield break;
+            agent.enabled = true;
+            agent.Warp(end);
             onLand?.Invoke();
         }
 
@@ -212,7 +223,8 @@ namespace LastStand.Units
             dashRoutine = null;
             IsDashing = false;
             if (animator != null) animator.SetAirHeight(0f);
-            agent.enabled = true;
+            if (unit.IsAlive)
+                agent.enabled = true;
         }
 
         private void OnDisable() => StopDash();

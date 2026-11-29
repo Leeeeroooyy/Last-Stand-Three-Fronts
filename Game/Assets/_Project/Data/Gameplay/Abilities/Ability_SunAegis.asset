@@ -21,6 +21,7 @@ MonoBehaviour:
   targeting: 0
   targetTeam: 0
   castPoint: 0
+  castAnimation: Skill_Aegis
   manaCost:
   - 60
   cooldown:

@@ -1,3 +1,4 @@
+using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
 
@@ -155,6 +156,7 @@ namespace LastStand.Units
             else
             {
                 target.ApplyDamage(info);
+                GameAudio.PlayHit(target, ranged: false);
                 if (impactVfx != null)
                     VfxPool.Spawn(impactVfx, target.HitPosition, Quaternion.identity);
             }

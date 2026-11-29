@@ -43,6 +43,9 @@ namespace LastStand.Core
         public float Remaining;
         public float Duration;
         public GameObject Vfx;
+        /// <summary>Накопленный периодический урон, наносится тиками (см. Unit.DamageTickInterval).</summary>
+        public float PendingDamage;
+        public float NextTick;
 
         public float Progress => Duration > 0f ? 1f - Remaining / Duration : 1f;
     }

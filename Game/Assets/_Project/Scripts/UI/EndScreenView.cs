@@ -16,6 +16,7 @@ namespace LastStand.UI
         [SerializeField] private TMP_Text details;
         [SerializeField] private Image crest;
         [SerializeField] private Button playAgain;
+        [SerializeField] private Button mainMenu;
         [SerializeField] private UiTheme theme;
 
         private MatchManager match;
@@ -29,6 +30,8 @@ namespace LastStand.UI
             panel.gameObject.SetActive(false);
             if (playAgain != null)
                 playAgain.onClick.AddListener(OnPlayAgain);
+            if (mainMenu != null)
+                mainMenu.onClick.AddListener(() => { if (match != null) match.ExitToMenu(); });
         }
 
         private void Update()

@@ -20,6 +20,8 @@ namespace LastStand.Heroes
         public HeroRole role;
         [TextArea(2, 4)] public string lore;
         public Sprite portrait;
+        [Tooltip("Портрет для карточки на экране выбора героя (рендер модели в рамке ар-деко).")]
+        public Sprite cardPortrait;
         public Color accentColor = new Color(0.95f, 0.78f, 0.42f);
 
         [Header("Модель")]

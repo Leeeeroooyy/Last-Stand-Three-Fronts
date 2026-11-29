@@ -168,7 +168,10 @@ namespace LastStand.Match
 
         private void SpawnPlayerHero()
         {
-            HeroDefinition def = config.playerHero;
+            // Герой с экрана выбора, иначе — герой по умолчанию из конфига (запуск карты напрямую из редактора).
+            HeroDefinition def = MatchSetup.SelectedHero != null && MatchSetup.SelectedHero.prefab != null
+                ? MatchSetup.SelectedHero
+                : config.playerHero;
             if (def == null || def.prefab == null)
             {
                 Debug.LogWarning("[Match] В MatchConfig не задан герой игрока.", this);

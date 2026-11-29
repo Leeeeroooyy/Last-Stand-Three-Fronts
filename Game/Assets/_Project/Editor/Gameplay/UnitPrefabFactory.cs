@@ -1,7 +1,9 @@
+using System.Linq;
 using LastStand.Abilities;
 using LastStand.Core;
 using LastStand.Creeps;
 using LastStand.EditorTools.MapGeneration;
+using LastStand.EditorTools.ThirdParty;
 using LastStand.Heroes;
 using LastStand.Map;
 using LastStand.Units;
@@ -82,8 +84,49 @@ namespace LastStand.EditorTools.Gameplay
         private GameObject BuildSunWarden(Palette p, Material selRing)
         {
             var root = new GameObject("Hero_SunWarden");
+            Transform model, pivot = null;
+            Animator character = null;
+            if (ThirdPartyArt.HasCharacters)
+                model = ThirdPartyArt.BuildCharacterModel(root.transform, HeroSpec, out character).transform;
+            else
+                model = BuildSunWardenModel(root.transform, p, out pivot);
+
+            AddSelectionRing(root.transform, selRing, 1.5f);
+
+            // Компоненты героя
+            var unit = root.AddComponent<Unit>();
+            var agent = AddAgent(root, 0.45f, 2f, 6f, 30);
+            root.AddComponent<UnitMotor>();
+            var attack = root.AddComponent<UnitAttack>();
+            U.Set(attack, "impactVfx", vfx.HitSpark);
+            var anim = root.AddComponent<UnitAnimator>();
+            anim.Configure(model, pivot);
+            U.Set(anim, "model", model);
+            U.Set(anim, "weaponPivot", pivot);
+            ConfigureCharacter(anim, character, HeroSpec, footsteps: true);
+            root.AddComponent<HeroAbilities>();
+            root.AddComponent<HeroController>();
+            root.AddComponent<Hero>();
+            var death = root.AddComponent<UnitDeathHandler>();
+            death.DestroyDelay = 0f;
+            death.DeathVfx = vfx.UnitDeath;
+
+            var so = new SerializedObject(unit);
+            so.FindProperty("displayName").stringValue = "Aurel";
+            so.FindProperty("kind").enumValueIndex = (int)UnitKind.Hero;
+            so.FindProperty("radius").floatValue = 0.5f;
+            so.FindProperty("barHeight").floatValue = 3.2f;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            agent.enabled = false;
+
+            return U.SavePrefab(root, U.UnitsPrefabDir);
+        }
+
+        /// <summary>Low-poly заглушка героя (если персонажи KayKit не подключены).</summary>
+        private static Transform BuildSunWardenModel(Transform root, Palette p, out Transform pivot)
+        {
             var model = new GameObject("Model").transform;
-            model.SetParent(root.transform, false);
+            model.SetParent(root, false);
             model.localScale = Vector3.one * 1.18f;
 
             // submeshes: 0 броня, 1 золото, 2 ткань, 3 свечение, 4 сталь/кожа
@@ -124,7 +167,7 @@ namespace LastStand.EditorTools.Gameplay
             Part(model, "Body", b.Build("Hero_SunWarden_Body"), p.Armor, p.Trim, p.Cloth, p.Glow, p.Skin);
 
             // рука с копьём на шарнире плеча
-            var pivot = new GameObject("WeaponPivot").transform;
+            pivot = new GameObject("WeaponPivot").transform;
             pivot.SetParent(model, false);
             pivot.localPosition = new Vector3(0.55f, 1.38f, 0.02f);
             var w = new B(4);
@@ -134,34 +177,119 @@ namespace LastStand.EditorTools.Gameplay
             w.Crystal(2, At(new Vector3(0f, -0.168f, 1.617f), new Vector3(80f, 0f, 0f), Vector3.one), 4, 0.1f, 0.42f, 0.08f); // солнечный наконечник
             w.Frustum(1, At(new Vector3(0f, -0.62f, 0f), new Vector3(0f, 0f, 0f), Vector3.one), 5, 0.09f, 0.09f, 0.12f); // кулак
             Part(pivot, "Spear", w.Build("Hero_SunWarden_Spear"), p.Armor, p.Trim, p.Glow, p.Skin);
+            return model;
+        }
 
-            AddSelectionRing(root.transform, selRing, 1.5f);
+        // ================= Персонажи KayKit =================
 
-            // Компоненты героя
-            var unit = root.AddComponent<Unit>();
-            var agent = AddAgent(root, 0.45f, 2f, 6f, 30);
-            root.AddComponent<UnitMotor>();
-            var attack = root.AddComponent<UnitAttack>();
-            U.Set(attack, "impactVfx", vfx.HitSpark);
-            var anim = root.AddComponent<UnitAnimator>();
-            anim.Configure(model, pivot);
-            U.Set(anim, "model", model);
-            U.Set(anim, "weaponPivot", pivot);
-            root.AddComponent<HeroAbilities>();
-            root.AddComponent<HeroController>();
-            root.AddComponent<Hero>();
-            var death = root.AddComponent<UnitDeathHandler>();
-            death.DestroyDelay = 0f;
-            death.DeathVfx = vfx.UnitDeath;
+        /// <summary>
+        /// Герой Aurel на модели Knight. Анимации способностей подобраны из клипов KayKit:
+        /// Solar Lance — бросок (копьё света), Radiant Leap — отрыв в прыжок, Sun Aegis — поднятая рука (щит света),
+        /// Sunfall — долгое заклинание с призывом солнца.
+        /// </summary>
+        internal static readonly ThirdPartyArt.CharacterSpec HeroSpec = new ThirdPartyArt.CharacterSpec
+        {
+            Model = "Knight", Texture = "knight_texture.png", Scale = 1f,
+            KeepProps = new[] { "1H_Sword", "Badge_Shield" },
+            Attack = new[] { "1H_Melee_Attack_Chop" }, AttackImpact = 0.45f,
+            Cast = new[] { "Spellcast_Shoot" }, CastImpact = 0.35f, RunSpeed = 6f,
+            Skills = new[]
+            {
+                (SkillAnim.Lance, new[] { "Throw", "1H_Melee_Attack_Stab" }, "hand.r"),
+                (SkillAnim.Leap, new[] { "Jump_Start" }, (string)null),
+                (SkillAnim.Aegis, new[] { "Spellcast_Raise", "Block" }, "hand.r"),
+                (SkillAnim.Sunfall, new[] { "Spellcast_Long", "Spellcast_Shoot" }, "hand.r")
+            }
+        };
 
-            var so = new SerializedObject(unit);
-            so.FindProperty("displayName").stringValue = "Aurel";
-            so.FindProperty("kind").enumValueIndex = (int)UnitKind.Hero;
-            so.FindProperty("radius").floatValue = 0.5f;
-            so.FindProperty("barHeight").floatValue = 3.2f;
+        /// <summary>Имена состояний аниматора для способностей героя (пишутся в AbilityDefinition.castAnimation).</summary>
+        internal static class SkillAnim
+        {
+            public const string Lance = "Skill_Lance";
+            public const string Leap = "Skill_Leap";
+            public const string Aegis = "Skill_Aegis";
+            public const string Sunfall = "Skill_Sunfall";
+        }
+
+        private static ThirdPartyArt.CharacterSpec CreepSpec(bool ranged, TeamSide side) => side == TeamSide.Dusk
+            ? ranged
+                ? new ThirdPartyArt.CharacterSpec
+                {
+                    Model = "Skeleton_Mage", Texture = "skeleton_texture.png", Scale = 0.78f,
+                    Attach = new[] { ("Skeleton_Staff", "handslot.r") },
+                    Attack = new[] { "Spellcast_Shoot", "1H_Ranged_Shoot" }, AttackImpact = 0.4f,
+                    Death = new[] { "Death_C_Skeletons", "Death_A" }, EyeGlow = MapAssetFactory.DuskGlow
+                }
+                : new ThirdPartyArt.CharacterSpec
+                {
+                    Model = "Skeleton_Warrior", Texture = "skeleton_texture.png", Scale = 0.78f,
+                    Attach = new[] { ("Skeleton_Blade", "handslot.r"), ("Skeleton_Shield_Small_A", "handslot.l") },
+                    Attack = new[] { "1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Chop" }, AttackImpact = 0.42f,
+                    Death = new[] { "Death_C_Skeletons", "Death_A" }, EyeGlow = MapAssetFactory.DuskGlow
+                }
+            : ranged
+                ? new ThirdPartyArt.CharacterSpec
+                {
+                    Model = "Mage", Texture = "mage_texture.png", Scale = 0.8f,
+                    KeepProps = new[] { "2H_Staff" },
+                    Attack = new[] { "Spellcast_Shoot" }, AttackImpact = 0.4f
+                }
+                : new ThirdPartyArt.CharacterSpec
+                {
+                    Model = "Barbarian", Texture = "barbarian_texture.png", Scale = 0.8f,
+                    KeepProps = new[] { "1H_Axe", "Barbarian_Round_Shield" },
+                    Attack = new[] { "1H_Melee_Attack_Chop" }, AttackImpact = 0.45f
+                };
+
+        /// <summary>Подключает Animator модели к UnitAnimator (без него остаётся процедурная анимация заглушек).</summary>
+        private static void ConfigureCharacter(UnitAnimator anim, Animator character, ThirdPartyArt.CharacterSpec spec, bool footsteps)
+        {
+            if (character == null)
+                return;
+            var so = new SerializedObject(anim);
+            so.FindProperty("characterAnimator").objectReferenceValue = character;
+            so.FindProperty("attackImpactTime").floatValue = spec.AttackImpact;
+            so.FindProperty("castImpactTime").floatValue = spec.CastImpact;
+            so.FindProperty("runAnimSpeed").floatValue = spec.RunSpeed * spec.Scale;
+            so.FindProperty("footsteps").boolValue = footsteps;
+            SerializedProperty names = so.FindProperty("castStateNames");
+            SerializedProperty impacts = so.FindProperty("castStateImpacts");
+            names.arraySize = spec.Skills.Length;
+            impacts.arraySize = spec.Skills.Length;
+            for (int i = 0; i < spec.Skills.Length; i++)
+            {
+                names.GetArrayElementAtIndex(i).stringValue = spec.Skills[i].state;
+                impacts.GetArrayElementAtIndex(i).floatValue = i < spec.SkillImpacts.Length ? spec.SkillImpacts[i] : spec.CastImpact;
+            }
             so.ApplyModifiedPropertiesWithoutUndo();
-            agent.enabled = false;
+            if (spec.Skills.Length > 0)
+                Debug.Log($"[Last Stand] {spec.Model}: удар атаки {spec.AttackImpact:0.00} с, способности " +
+                          string.Join(", ", spec.Skills.Select((s, i) => $"{s.state}={spec.SkillImpacts[i]:0.00} с")));
+        }
 
+        private GameObject BuildKayKitCreep(string name, bool ranged, TeamSide side)
+        {
+            var root = new GameObject(name);
+            ThirdPartyArt.CharacterSpec spec = CreepSpec(ranged, side);
+            Transform model = ThirdPartyArt.BuildCharacterModel(root.transform, spec, out Animator character).transform;
+
+            Transform origin = null;
+            if (ranged)
+            {
+                origin = new GameObject("ProjectileOrigin").transform;
+                origin.SetParent(root.transform, false);
+                origin.localPosition = new Vector3(0.3f, 1.8f, 0.55f);
+            }
+
+            SetupCreep(root, model, null, 0.45f, 5f, 2.3f);
+            ConfigureCharacter(root.GetComponent<UnitAnimator>(), character, spec, footsteps: false);
+            if (ranged)
+            {
+                var attack = root.GetComponent<UnitAttack>();
+                U.Set(attack, "projectilePrefab", vfx.ProjectileFor(side, false));
+                U.Set(attack, "projectileOrigin", origin);
+                U.Set(attack, "impactVfx", null);
+            }
             return U.SavePrefab(root, U.UnitsPrefabDir);
         }
 
@@ -169,6 +297,8 @@ namespace LastStand.EditorTools.Gameplay
 
         private GameObject BuildMelee(string name, Palette p, TeamSide side)
         {
+            if (ThirdPartyArt.HasCharacters)
+                return BuildKayKitCreep(name, false, side);
             var root = new GameObject(name);
             var model = new GameObject("Model").transform;
             model.SetParent(root.transform, false);
@@ -201,6 +331,8 @@ namespace LastStand.EditorTools.Gameplay
 
         private GameObject BuildRanged(string name, Palette p, TeamSide side)
         {
+            if (ThirdPartyArt.HasCharacters)
+                return BuildKayKitCreep(name, true, side);
             var root = new GameObject(name);
             var model = new GameObject("Model").transform;
             model.SetParent(root.transform, false);
@@ -281,7 +413,7 @@ namespace LastStand.EditorTools.Gameplay
 
         private void AddSelectionRing(Transform parent, Material mat, float size)
         {
-            var ring = new GameObject("SelectionRing");
+            var ring = new GameObject(UnitBounds.SelectionRingName);
             ring.transform.SetParent(parent, false);
             ring.transform.localPosition = Vector3.up * 0.06f;
             ring.transform.localScale = new Vector3(size, 1f, size);
