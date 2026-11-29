@@ -111,18 +111,47 @@ namespace LastStand.EditorTools.MapGeneration
             return this;
         }
 
+        /// <summary>Сколько повторов текстуры на метр (кубическая проекция UV).</summary>
+        public float UvPerMeter = 0.35f;
+
         public Mesh Build(string name)
         {
             var mesh = new Mesh { name = name };
             if (vertices.Count > 65000)
                 mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
+            mesh.SetUVs(0, BoxUvs());
             mesh.subMeshCount = submeshes.Count;
             for (int i = 0; i < submeshes.Count; i++)
                 mesh.SetTriangles(submeshes[i], i);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        /// <summary>
+        /// UV кубической проекцией: каждый треугольник проецируется на плоскость, к которой он ближе всего.
+        /// Вершины у треугольников свои (плоское затенение), поэтому швов между гранями не видно.
+        /// </summary>
+        private List<Vector2> BoxUvs()
+        {
+            var uvs = new List<Vector2>(vertices.Count);
+            for (int i = 0; i + 2 < vertices.Count; i += 3)
+            {
+                Vector3 a = vertices[i], b = vertices[i + 1], c = vertices[i + 2];
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
+                foreach (Vector3 p in new[] { a, b, c })
+                {
+                    Vector2 uv = ay >= ax && ay >= az ? new Vector2(p.x, p.z)
+                        : ax >= az ? new Vector2(p.z, p.y)
+                        : new Vector2(p.x, p.y);
+                    uvs.Add(uv * UvPerMeter);
+                }
+            }
+            while (uvs.Count < vertices.Count)
+                uvs.Add(Vector2.zero);
+            return uvs;
         }
 
         public static Matrix4x4 TRS(Vector3 pos, float yawDeg = 0f, float scale = 1f) =>

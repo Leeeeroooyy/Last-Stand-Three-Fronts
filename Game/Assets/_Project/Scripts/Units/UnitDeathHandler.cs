@@ -1,3 +1,4 @@
+using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
 using UnityEngine.AI;
@@ -44,6 +45,7 @@ namespace LastStand.Units
 
             if (deathVfx != null)
                 VfxPool.Spawn(deathVfx, unit.HitPosition, Quaternion.identity);
+            GameAudio.PlayDeath(unit);
 
             if (destroyDelay > 0f)
                 Destroy(gameObject, destroyDelay);

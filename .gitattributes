@@ -1,0 +1,33 @@
+# Git сам определяет текст/бинарь; текст хранится в репозитории с LF.
+# Важно: часть .asset бинарные (NavMesh, TerrainData), поэтому eol для них не задаётся.
+* text=auto
+
+# Сериализованные файлы Unity (YAML). Для слияния сцен и префабов можно подключить
+# UnityYAMLMerge: https://docs.unity3d.com/Manual/SmartMerge.html
+*.unity          merge=unityyamlmerge
+*.prefab         merge=unityyamlmerge
+*.asset          merge=unityyamlmerge
+*.mat            merge=unityyamlmerge
+*.anim           merge=unityyamlmerge
+*.controller     merge=unityyamlmerge
+*.physicMaterial merge=unityyamlmerge
+*.terrainlayer   merge=unityyamlmerge
+
+*.cs diff=csharp
+
+# Бинарные файлы
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.tga   binary
+*.psd   binary
+*.exr   binary
+*.ttf   binary
+*.otf   binary
+*.fbx   binary
+*.blend binary
+*.wav   binary
+*.mp3   binary
+*.ogg   binary
+*.docx  binary
+*.pdf   binary

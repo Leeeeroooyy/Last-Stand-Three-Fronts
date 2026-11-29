@@ -1,3 +1,4 @@
+using LastStand.Audio;
 using LastStand.Controls;
 using LastStand.Match;
 using TMPro;
@@ -37,6 +38,8 @@ namespace LastStand.UI
         public void ShowError(string message)
         {
             errorText.SetText(message);
+            if (Time.unscaledTime > errorUntil - 1.3f)
+                GameAudio.PlayUi(error: true);
             errorUntil = Time.unscaledTime + 1.6f;
             errorGroup.alpha = 1f;
         }

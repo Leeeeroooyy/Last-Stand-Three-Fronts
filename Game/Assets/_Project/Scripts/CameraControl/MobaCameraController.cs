@@ -1,3 +1,4 @@
+using LastStand.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -58,8 +59,9 @@ namespace LastStand.CameraControl
         private void LateUpdate()
         {
             float dt = Time.unscaledDeltaTime;
-            Mouse mouse = Mouse.current;
-            Keyboard keyboard = Keyboard.current;
+            // На паузе камера стоит — колесо и края экрана заняты меню.
+            Mouse mouse = GamePause.IsPaused ? null : Mouse.current;
+            Keyboard keyboard = GamePause.IsPaused ? null : Keyboard.current;
 
             Vector2 move = Vector2.zero;
             if (keyboard != null)
@@ -74,7 +76,7 @@ namespace LastStand.CameraControl
             {
                 Vector2 p = mouse.position.ReadValue();
                 bool inside = p.x >= 0f && p.y >= 0f && p.x <= Screen.width && p.y <= Screen.height;
-                if (edgePan && Application.isFocused && inside && !mouse.middleButton.isPressed)
+                if (edgePan && GameSettings.EdgePan && Application.isFocused && inside && !mouse.middleButton.isPressed)
                 {
                     if (p.x <= edgeSize) move.x -= 1f;
                     else if (p.x >= Screen.width - edgeSize) move.x += 1f;
@@ -97,7 +99,7 @@ namespace LastStand.CameraControl
             if (move.sqrMagnitude > 0f)
             {
                 move = Vector2.ClampMagnitude(move, 1f);
-                focus += Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.y) * (panSpeed * distance * dt);
+                focus += Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.y) * (panSpeed * GameSettings.CameraSpeed * distance * dt);
             }
 
             if (followTarget != null && keyboard != null && keyboard.spaceKey.isPressed)

@@ -14,6 +14,9 @@ namespace LastStand.Core
     [DefaultExecutionOrder(-200)]
     public sealed class Unit : MonoBehaviour
     {
+        /// <summary>Интервал тиков периодического урона, с (как в Dota: урон порциями, а не каждый кадр).</summary>
+        public const float DamageTickInterval = 0.5f;
+
         [SerializeField] private string displayName = "Unit";
         [SerializeField] private UnitKind kind;
         [SerializeField] private TeamSide team = TeamSide.Dawn;
@@ -30,6 +33,7 @@ namespace LastStand.Core
         private float health;
         private float mana;
         private bool initialized;
+        private Bounds? modelBounds;
 
         // ---------- События ----------
         /// <summary>Юнит получил урон: (жертва, урон до защиты, итоговый урон).</summary>
@@ -61,6 +65,14 @@ namespace LastStand.Core
         public Vector3 Position => transform.position;
         public Vector3 HitPosition => hitPoint != null ? hitPoint.position : transform.position + Vector3.up * Mathf.Min(barHeight * 0.5f, 2.5f);
         public IReadOnlyList<ActiveStatus> Statuses => statuses;
+
+        /// <summary>
+        /// Габариты модели в локальных координатах юнита (хитбокс для мыши). Меряются по мешам в позе покоя,
+        /// после замены модели вызвать <see cref="RecalculateModelBounds"/>.
+        /// </summary>
+        public Bounds ModelBounds => modelBounds ??= UnitBounds.Measure(transform, radius, barHeight);
+
+        public void RecalculateModelBounds() => modelBounds = UnitBounds.Measure(transform, radius, barHeight);
 
         public float Health => health;
         public float MaxHealth => baseStats.maxHealth;
@@ -111,6 +123,23 @@ namespace LastStand.Core
         {
             if (!initialized)
                 ResetVitals();
+        }
+
+        // Замер в позе покоя: у анимированной модели сначала применяется стойка Idle (иначе — T-поза).
+        private void Start()
+        {
+            if (modelBounds.HasValue)
+                return;
+            var animator = GetComponentInChildren<Animator>();
+            if (animator != null && animator.runtimeAnimatorController != null && animator.isActiveAndEnabled)
+            {
+                // Юнит может появиться за кадром, где отсечение анимации не обновляет кости.
+                AnimatorCullingMode culling = animator.cullingMode;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                animator.Update(0f);
+                animator.cullingMode = culling;
+            }
+            modelBounds = UnitBounds.Measure(transform, radius, barHeight);
         }
 
         private void OnEnable() => UnitRegistry.Register(this);
@@ -244,7 +273,10 @@ namespace LastStand.Core
                 return s;
             }
 
-            var status = new ActiveStatus { Data = data, Source = source, Remaining = duration, Duration = duration };
+            var status = new ActiveStatus
+            {
+                Data = data, Source = source, Remaining = duration, Duration = duration, NextTick = DamageTickInterval
+            };
             if (data.attachedVfx != null)
             {
                 Vector3 offset = Vector3.up * (barHeight * data.vfxHeight);
@@ -277,12 +309,24 @@ namespace LastStand.Core
             for (int i = statuses.Count - 1; i >= 0; i--)
             {
                 ActiveStatus s = statuses[i];
+                bool expiring = s.Remaining <= dt;
                 if (s.Data.damagePerSecond > 0f)
                 {
-                    float tick = s.Data.damagePerSecond * Mathf.Min(dt, s.Remaining);
-                    ApplyDamage(new DamageInfo(tick, s.Data.damageType, s.Source, false, s.Data.element));
-                    if (!IsAlive)
-                        return;
+                    // Урон копится и наносится тиками; остаток — в момент окончания эффекта.
+                    s.PendingDamage += s.Data.damagePerSecond * Mathf.Min(dt, s.Remaining);
+                    s.NextTick -= dt;
+                    if (s.NextTick <= 0f || expiring)
+                    {
+                        float tick = s.PendingDamage;
+                        s.PendingDamage = 0f;
+                        s.NextTick += DamageTickInterval;
+                        ApplyDamage(new DamageInfo(tick, s.Data.damageType, s.Source, false, s.Data.element));
+                        if (!IsAlive)
+                            return;
+                        // Обработчики Damaged могли изменить список эффектов — тогда индекс неактуален.
+                        if (i >= statuses.Count || statuses[i] != s)
+                            continue;
+                    }
                 }
 
                 s.Remaining -= dt;
@@ -354,6 +398,13 @@ namespace LastStand.Core
             Gizmos.DrawWireSphere(transform.position, radius);
             Gizmos.color = new Color(1f, 0.3f, 0.3f, 0.5f);
             Gizmos.DrawWireSphere(transform.position, radius + baseStats.attackRange);
+
+            // Хитбокс для мыши.
+            Bounds b = Application.isPlaying ? ModelBounds : UnitBounds.Measure(transform, radius, barHeight);
+            Gizmos.color = new Color(0.4f, 0.9f, 1f, 0.8f);
+            Gizmos.matrix = transform.localToWorldMatrix;
+            Gizmos.DrawWireCube(b.center, b.size);
+            Gizmos.matrix = Matrix4x4.identity;
         }
 #endif
     }

@@ -21,6 +21,7 @@ MonoBehaviour:
   targeting: 2
   targetTeam: 0
   castPoint: 0.3
+  castAnimation: Skill_Sunfall
   manaCost:
   - 150
   - 200

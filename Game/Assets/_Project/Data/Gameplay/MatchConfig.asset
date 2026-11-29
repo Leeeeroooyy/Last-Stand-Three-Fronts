@@ -176,3 +176,4 @@ MonoBehaviour:
   fountainDamagePerSecond: 300
   structureDestroyedVfx: {fileID: 8019935611975733189, guid: 271c4ae705e72ac4098d13490e83ab8d, type: 3}
   unitDeathVfx: {fileID: 3761033002959212069, guid: 908bf11aa71a99848b882fd3cf79d729, type: 3}
+  audio: {fileID: 11400000, guid: 72d16784f15671d46bf6095dd8b9bc97, type: 2}

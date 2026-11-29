@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using LastStand.EditorTools.ThirdParty;
 using LastStand.Map;
 using UnityEditor;
 using UnityEngine;
@@ -45,6 +46,7 @@ namespace LastStand.EditorTools.MapGeneration
         public GameObject[] Rocks;
 
         private readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
+        private Texture2D blocksTex, shinglesTex, planksTex, metalTex;
 
         // =====================================================================
 
@@ -53,6 +55,7 @@ namespace LastStand.EditorTools.MapGeneration
             foreach (var dir in new[] { TexturesDir, MaterialsDir, MeshesDir, TerrainLayersDir, PrefabsDir, DataDir, ScenesDir })
                 EnsureFolder(dir);
 
+            ThirdPartyArt.ConfigureImport();
             var f = new MapAssetFactory();
             f.BuildTerrainLayers();
             f.BuildMaterials();
@@ -77,7 +80,19 @@ namespace LastStand.EditorTools.MapGeneration
 
         private TerrainLayer Layer(string name, Color a, Color b, int seed, float speckle, bool paving, float tile)
         {
-            Texture2D tex = SaveTexture("T_" + name, NoiseTexture(a, b, seed, speckle, paving));
+            // Стилизованные текстуры (кочки травы, галька, рябь песка, плиты, слои скал) в палитре карты.
+            Texture2D generated = name switch
+            {
+                "Grass" => StylizedTextures.Grass(a, b, seed),
+                "JungleGrass" => StylizedTextures.Grass(a, b, seed, 1.3f),
+                "DuskGrass" => StylizedTextures.Grass(a, b, seed, 0.8f),
+                "Dirt" => StylizedTextures.Dirt(a, b, seed),
+                "RiverSand" => StylizedTextures.Sand(a, b, seed),
+                "BaseStone" => StylizedTextures.Tiles(a, b, seed),
+                "Cliff" => StylizedTextures.Cliff(a, b, seed),
+                _ => NoiseTexture(a, b, seed, speckle, paving)
+            };
+            Texture2D tex = SaveTexture("T_" + name, generated);
             var layer = new TerrainLayer
             {
                 name = "TL_" + name,
@@ -177,21 +192,27 @@ namespace LastStand.EditorTools.MapGeneration
 
         private void BuildMaterials()
         {
-            Mat("Stone_Light", new Color(0.78f, 0.74f, 0.66f), 0.15f);
-            Mat("Stone_Dark", new Color(0.33f, 0.31f, 0.37f), 0.2f);
-            Mat("Stone_Neutral", new Color(0.55f, 0.56f, 0.55f), 0.12f);
-            Mat("Trim_Dawn", new Color(0.86f, 0.64f, 0.24f), 0.45f, 0.6f);
-            Mat("Trim_Dusk", new Color(0.46f, 0.13f, 0.24f), 0.45f, 0.5f);
-            Mat("Roof_Dawn", new Color(0.2f, 0.42f, 0.62f), 0.2f);
-            Mat("Roof_Dusk", new Color(0.36f, 0.12f, 0.2f), 0.2f);
+            // Светлые текстуры поверхностей — цвет по-прежнему задаёт материал, текстура добавляет кладку/черепицу/доски.
+            blocksTex = SaveTexture("T_Surface_Blocks", StylizedTextures.Blocks(101));
+            shinglesTex = SaveTexture("T_Surface_Shingles", StylizedTextures.Shingles(202));
+            planksTex = SaveTexture("T_Surface_Planks", StylizedTextures.Planks(303));
+            metalTex = SaveTexture("T_Surface_Metal", StylizedTextures.Metal(404));
+
+            Mat("Stone_Light", new Color(0.82f, 0.78f, 0.7f), 0.15f, texture: blocksTex);
+            Mat("Stone_Dark", new Color(0.36f, 0.34f, 0.4f), 0.2f, texture: blocksTex);
+            Mat("Stone_Neutral", new Color(0.6f, 0.61f, 0.6f), 0.12f, texture: blocksTex);
+            Mat("Trim_Dawn", new Color(0.9f, 0.68f, 0.26f), 0.45f, 0.6f, texture: metalTex);
+            Mat("Trim_Dusk", new Color(0.5f, 0.15f, 0.27f), 0.45f, 0.5f, texture: metalTex);
+            Mat("Roof_Dawn", new Color(0.22f, 0.45f, 0.66f), 0.2f, texture: shinglesTex);
+            Mat("Roof_Dusk", new Color(0.4f, 0.14f, 0.22f), 0.2f, texture: shinglesTex);
             Mat("Glow_Dawn", DawnGlow, 0.6f, 0f, DawnGlow, 1.6f);
             Mat("Glow_Dusk", DuskGlow, 0.6f, 0f, DuskGlow, 1.8f);
             Mat("Pool_Dawn", new Color(0.78f, 0.55f, 0.22f), 0.6f, 0f, DawnGlow, 0.22f);
             Mat("Pool_Dusk", new Color(0.45f, 0.25f, 0.62f), 0.6f, 0f, DuskGlow, 0.3f);
             Mat("Glow_Shrine", ShrineGlow, 0.6f, 0f, ShrineGlow, 1.6f);
             Mat("Glow_Gold", new Color(1f, 0.85f, 0.35f), 0.7f, 0f, new Color(1f, 0.8f, 0.3f), 1.4f);
-            Mat("Wood", new Color(0.45f, 0.3f, 0.19f), 0.1f);
-            Mat("Gold", new Color(0.93f, 0.74f, 0.32f), 0.6f, 0.85f);
+            Mat("Wood", new Color(0.5f, 0.34f, 0.21f), 0.1f, texture: planksTex);
+            Mat("Gold", new Color(0.96f, 0.77f, 0.34f), 0.6f, 0.85f, texture: metalTex);
             Mat("Bark", new Color(0.38f, 0.26f, 0.17f), 0.05f);
             Mat("Leaves_Dawn", new Color(0.2f, 0.38f, 0.2f), 0.08f);
             Mat("Leaves_DawnAlt", new Color(0.32f, 0.44f, 0.19f), 0.08f);
@@ -203,10 +224,15 @@ namespace LastStand.EditorTools.MapGeneration
         }
 
         private Material Mat(string name, Color color, float smoothness, float metallic = 0f,
-            Color? emission = null, float emissionIntensity = 0f)
+            Color? emission = null, float emissionIntensity = 0f, Texture2D texture = null)
         {
             var m = new Material(LitShader()) { name = "M_" + name, enableInstancing = true };
             m.SetColor("_BaseColor", color);
+            if (texture != null)
+            {
+                m.SetTexture("_BaseMap", texture);
+                m.SetTexture("_MainTex", texture);
+            }
             m.SetFloat("_Smoothness", smoothness);
             m.SetFloat("_Metallic", metallic);
             if (emission.HasValue)
@@ -277,10 +303,14 @@ namespace LastStand.EditorTools.MapGeneration
                 Material glow = Team("Glow", side);
                 Color glowColor = side == TeamSide.Dawn ? DawnGlow : DuskGlow;
 
-                // Башня
+                // Башня (модульная башня Kenney, если подключена, иначе своя модель)
                 var go = new GameObject($"Tower_{side}");
-                Part(go, "Body", towerBody, stone, trim);
-                Floating(go, "Crystal", crystalSmall, glow, new Vector3(0f, 7.1f, 0f), 1f, 40f);
+                float crystalY = 7.1f;
+                if (ThirdPartyArt.HasTowers)
+                    crystalY = ThirdPartyArt.BuildTowerBody(go, side) + 1.1f;
+                else
+                    Part(go, "Body", towerBody, stone, trim);
+                Floating(go, "Crystal", crystalSmall, glow, new Vector3(0f, crystalY, 0f), 1f, 40f);
                 Capsule(go, new Vector3(0f, 3.5f, 0f), 1.9f, 7f);
                 Tag(go, StructureType.Tower, side);
                 Tower[side] = SavePrefab(go);
@@ -368,8 +398,12 @@ namespace LastStand.EditorTools.MapGeneration
                 var list = new List<GameObject>();
                 for (int i = 0; i < treeMeshes.Length; i++)
                 {
+                    // Имена префабов прежние: уже сгенерированная карта подхватит новые модели без перегенерации.
                     var go = new GameObject($"{treeMeshes[i].name}_{side}");
-                    Part(go, "Mesh", treeMeshes[i], M("Bark"), i == 3 || i == 1 ? leavesAlt : leaves);
+                    if (ThirdPartyArt.HasNature)
+                        ThirdPartyArt.BuildTree(go, i, side);
+                    else
+                        Part(go, "Mesh", treeMeshes[i], M("Bark"), i == 3 || i == 1 ? leavesAlt : leaves);
                     Capsule(go, new Vector3(0f, 2f, 0f), 0.6f, 4f);
                     GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
                     list.Add(SavePrefab(go, "Trees"));
@@ -386,7 +420,10 @@ namespace LastStand.EditorTools.MapGeneration
                     .Blob(0, LowPolyMeshBuilder.TRS(new Vector3(0f, 0.25f, 0f)), 1f, 0.28f, rng, 0.62f)
                     .Build($"Rock_{(char)('A' + i)}"));
                 var go = new GameObject(mesh.name);
-                Part(go, "Mesh", mesh, M("Rock"));
+                if (ThirdPartyArt.HasNature)
+                    ThirdPartyArt.BuildRock(go, i);
+                else
+                    Part(go, "Mesh", mesh, M("Rock"));
                 var col = go.AddComponent<SphereCollider>();
                 col.center = new Vector3(0f, 0.25f, 0f);
                 col.radius = 0.8f;

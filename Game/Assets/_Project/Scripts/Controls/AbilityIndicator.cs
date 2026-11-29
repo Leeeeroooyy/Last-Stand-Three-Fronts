@@ -112,6 +112,21 @@ namespace LastStand.Controls
             }
         }
 
+        /// <summary>Кольцо под юнитом под курсором (размер — по габаритам модели).</summary>
+        public void ShowHover(Unit unit, bool attackable)
+        {
+            range.Hide();
+            area.Hide();
+            line.Hide();
+            Bounds b = unit.ModelBounds;
+            float scale = unit.transform.lossyScale.x;
+            float size = Mathf.Max(b.extents.x, b.extents.z) * 2f * scale + 0.6f;
+            if (!unit.IsStructure)
+                size = Mathf.Min(size, unit.Radius * 2f + 1.6f);
+            target.Show(unit.Position, size, size, Quaternion.identity,
+                attackable ? invalidColor : invalidColor * new Color(0.6f, 0.6f, 0.6f, 0.5f), 0.3f);
+        }
+
         /// <summary>Кольцо дальности атаки героя (режим атаки с ходу).</summary>
         public void ShowAttackRange(Unit caster)
         {

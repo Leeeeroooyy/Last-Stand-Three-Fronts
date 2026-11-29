@@ -1,4 +1,5 @@
 using System;
+using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
 
@@ -122,6 +123,7 @@ namespace LastStand.Abilities
             if (!unit.TrySpendMana(slot.ManaCost))
                 return false;
             slot.StartCooldown();
+            GameAudio.PlayCast(unit.Position);
             slot.Definition.Execute(new AbilityCastContext(unit, slot.Level, target, point));
             AbilityCast?.Invoke(index);
             return true;
