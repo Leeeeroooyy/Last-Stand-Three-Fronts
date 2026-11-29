@@ -12,7 +12,7 @@ namespace LastStand.EditorTools.Gameplay
     /// <summary>
     /// Шрифты TextMeshPro, тема UI и префабы интерфейса (HUD, полоска над юнитом) в стиле Art Deco Fantasy.
     /// </summary>
-    public sealed class HudBuilder
+    public sealed partial class HudBuilder
     {
         public const string EssentialsSettingsPath = "Assets/TextMesh Pro/Resources/TMP Settings.asset";
         private const string EssentialsPackage = "Packages/com.unity.ugui/Package Resources/TMP Essential Resources.unitypackage";
@@ -52,6 +52,7 @@ namespace LastStand.EditorTools.Gameplay
             b.BuildTheme();
             b.WorldBarPrefab = b.BuildWorldBar();
             b.HudPrefab = b.BuildHud();
+            b.MainMenuPrefab = b.BuildMainMenu();
             return b;
         }
 
@@ -273,6 +274,9 @@ namespace LastStand.EditorTools.Gameplay
             BuildHeroPanel(root);
             BuildTooltip(root);
             BuildEndScreen(root);
+            BuildPauseMenu(root);
+            AddFpsCounter(root);
+            go.AddComponent<UiScaleApplier>();
 
             return U.SavePrefab(go, U.UiPrefabDir);
         }
@@ -584,19 +588,8 @@ namespace LastStand.EditorTools.Gameplay
             TextMeshProUGUI details = Txt(p, "Details", "", bodyFont, null, 16f, Theme.textMuted, TextAlignmentOptions.Center,
                 new Vector2(0f, -56f), new Vector2(700f, 26f), 2f);
 
-            Image button = Img(p, "PlayAgain", "button.png", Color.white, new Vector2(0f, -150f), new Vector2(320f, 76f),
-                sliced: true, raycast: true);
-            var btn = button.gameObject.AddComponent<Button>();
-            ColorBlock colors = btn.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = new Color(1.25f, 1.15f, 0.95f, 1f);
-            colors.pressedColor = new Color(0.8f, 0.75f, 0.65f, 1f);
-            colors.selectedColor = Color.white;
-            colors.colorMultiplier = 1.2f;
-            colors.fadeDuration = 0.08f;
-            btn.colors = colors;
-            Txt(button.transform, "Label", "PLAY AGAIN", titleFont, titleGlow, 22f, Theme.goldLight,
-                TextAlignmentOptions.Center, new Vector2(0f, 1f), new Vector2(300f, 60f), 8f);
+            Button btn = MakeButton(p, "PlayAgain", "PLAY AGAIN", new Vector2(-175f, -150f), new Vector2(320f, 76f));
+            Button menuBtn = MakeButton(p, "MainMenu", "MAIN MENU", new Vector2(175f, -150f), new Vector2(320f, 76f));
 
             // Уголки арт-деко вокруг панели
             Vector2 half = new Vector2(390f + 16f, 240f + 16f);
@@ -613,7 +606,30 @@ namespace LastStand.EditorTools.Gameplay
             U.Set(view, "details", details);
             U.Set(view, "crest", crest);
             U.Set(view, "playAgain", btn);
+            U.Set(view, "mainMenu", menuBtn);
             U.Set(view, "theme", Theme);
+        }
+
+        /// <summary>Золотая кнопка ар-деко с подписью (подсветка при наведении, затемнение при нажатии).</summary>
+        private Button MakeButton(Transform parent, string name, string label, Vector2 pos, Vector2 size, float fontSize = 22f,
+            Vector2? anchor = null)
+        {
+            Image image = Img(parent, name, "button.png", Color.white, pos, size, sliced: true, raycast: true, anchor: anchor);
+            var btn = image.gameObject.AddComponent<Button>();
+            ColorBlock colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.25f, 1.15f, 0.95f, 1f);
+            colors.pressedColor = new Color(0.8f, 0.75f, 0.65f, 1f);
+            colors.selectedColor = Color.white;
+            colors.colorMultiplier = 1.2f;
+            colors.fadeDuration = 0.08f;
+            btn.colors = colors;
+            var nav = btn.navigation;
+            nav.mode = Navigation.Mode.None;
+            btn.navigation = nav;
+            Txt(image.transform, "Label", label, titleFont, titleGlow, fontSize, Theme.goldLight,
+                TextAlignmentOptions.Center, new Vector2(0f, 1f), new Vector2(size.x - 20f, size.y - 16f), 8f);
+            return btn;
         }
 
         private void Corner(Transform parent, Vector2 pos, Vector3 scale)

@@ -17,6 +17,7 @@ MonoBehaviour:
   role: 0
   lore: Last knight of the Dawn order, sworn to hold the three fronts until the sun rises again.
   portrait: {fileID: 21300000, guid: 855515747e48928479e4b8020e8c5a4d, type: 3}
+  cardPortrait: {fileID: 21300000, guid: e9ed619f38261814ab0a0d17ff13703c, type: 3}
   accentColor: {r: 0.95, g: 0.78, b: 0.42, a: 1}
   prefab: {fileID: 994514740244573163, guid: f6442f8bc7901284db3b4636c1814f29, type: 3}
   stats:

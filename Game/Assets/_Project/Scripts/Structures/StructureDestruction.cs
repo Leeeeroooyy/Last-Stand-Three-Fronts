@@ -1,4 +1,5 @@
 using System.Collections;
+using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
 
@@ -30,6 +31,7 @@ namespace LastStand.Structures
         {
             if (destroyedVfx != null)
                 VfxPool.Spawn(destroyedVfx, transform.position, Quaternion.identity, Mathf.Max(1f, unit.Radius / 2f));
+            GameAudio.PlayStructureDestroyed(transform.position);
 
             // Летающие кристаллы и свет гаснут.
             foreach (var light in GetComponentsInChildren<Light>())

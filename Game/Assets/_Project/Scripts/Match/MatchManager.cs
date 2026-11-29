@@ -120,6 +120,7 @@ namespace LastStand.Match
 
         public void Restart()
         {
+            GamePause.Set(false);
             Time.timeScale = 1f;
             Scene scene = SceneManager.GetActiveScene();
 #if UNITY_EDITOR
@@ -132,6 +133,17 @@ namespace LastStand.Match
             }
 #endif
             SceneManager.LoadScene(scene.buildIndex);
+        }
+
+        /// <summary>Выход в стартовое меню (если сцена меню есть в Build Settings, иначе — перезапуск матча).</summary>
+        public void ExitToMenu()
+        {
+            GamePause.Set(false);
+            Time.timeScale = 1f;
+            if (Application.CanStreamedLevelBeLoaded(SceneNames.MainMenu))
+                SceneManager.LoadScene(SceneNames.MainMenu);
+            else
+                Restart();
         }
 
         public static string FormatTime(float seconds)

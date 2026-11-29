@@ -1,8 +1,10 @@
 using LastStand.Abilities;
+using LastStand.Audio;
 using LastStand.Controls;
 using LastStand.Core;
 using LastStand.Creeps;
 using LastStand.EditorTools.MapGeneration;
+using LastStand.EditorTools.ThirdParty;
 using LastStand.Heroes;
 using LastStand.Map;
 using LastStand.Match;
@@ -32,6 +34,25 @@ namespace LastStand.EditorTools.Gameplay
         [MenuItem("Last Stand/Gameplay/Setup Scene Only", priority = 11)]
         public static void SetupSceneMenu() => GameplaySceneSetup.Apply(openMapScene: true);
 
+        /// <summary>
+        /// Пересобирает префабы карты (деревья, камни, постройки) и юнитов со сторонними ассетами из Assets/ThirdParty.
+        /// Раскладка карты не меняется: сцена ссылается на те же префабы и подхватывает новые модели.
+        /// </summary>
+        [MenuItem("Last Stand/Art/Apply Third-Party Art (keep map layout)", priority = 30)]
+        public static void ApplyThirdPartyArtMenu()
+        {
+            if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                return;
+            ApplyThirdPartyArt();
+        }
+
+        public static void ApplyThirdPartyArt()
+        {
+            Progress("Префабы карты…", 0.02f);
+            MapAssetFactory.BuildAll();
+            BuildAll();
+        }
+
         public static void BuildAll()
         {
             if (!HudBuilder.EssentialsReady)
@@ -53,6 +74,8 @@ namespace LastStand.EditorTools.Gameplay
                 foreach (string dir in new[] { U.DataDir, U.AbilitiesDir, U.MaterialsDir, U.MeshesDir, U.UnitsPrefabDir, U.VfxPrefabDir, U.UiPrefabDir })
                     U.EnsureFolder(dir);
 
+                ThirdPartyArt.ConfigureImport();
+
                 Progress("Постройки: подготовка к разрушению…", 0.1f);
                 MakeStructurePrefabsDynamic();
 
@@ -63,7 +86,10 @@ namespace LastStand.EditorTools.Gameplay
                 UnitPrefabFactory units = UnitPrefabFactory.Build(vfx);
 
                 Progress("Способности и герой…", 0.55f);
+                Progress("Портреты героев…", 0.5f);
+                HeroPortraits.RenderAll(force: false);
                 HeroDefinition hero = BuildSunWarden(units, vfx);
+                BuildHeroRoster(hero);
 
                 Progress("Крипы и конфиг матча…", 0.65f);
                 MatchConfig config = BuildMatchConfig(units, vfx, hero);
@@ -90,6 +116,9 @@ namespace LastStand.EditorTools.Gameplay
                     MarkerMat = indicators[4]
                 };
                 GameplaySceneSetup.Apply(openMapScene: true);
+
+                Progress("Стартовое меню…", 0.97f);
+                MainMenuSceneBuilder.Build(reopenMap: true);
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");
             }
             finally
@@ -156,6 +185,7 @@ namespace LastStand.EditorTools.Gameplay
             lance.targetTeam = TeamFilter.Enemies;
             lance.maxLevel = 4;
             lance.castPoint = 0.25f;
+            lance.castAnimation = UnitPrefabFactory.SkillAnim.Lance;
             lance.manaCost = new[] { 90f, 100f, 110f, 120f };
             lance.cooldown = new[] { 9f, 8f, 7f, 6f };
             lance.castRange = new[] { 12f };
@@ -181,6 +211,7 @@ namespace LastStand.EditorTools.Gameplay
             leap.targetTeam = TeamFilter.Enemies;
             leap.maxLevel = 4;
             leap.castPoint = 0.15f;
+            leap.castAnimation = UnitPrefabFactory.SkillAnim.Leap;
             leap.manaCost = new[] { 80f };
             leap.cooldown = new[] { 14f, 12f, 10f, 8f };
             leap.castRange = new[] { 8f };
@@ -203,6 +234,7 @@ namespace LastStand.EditorTools.Gameplay
             aegis.targeting = AbilityTargeting.NoTarget;
             aegis.maxLevel = 4;
             aegis.castPoint = 0f;
+            aegis.castAnimation = UnitPrefabFactory.SkillAnim.Aegis;
             aegis.manaCost = new[] { 60f };
             aegis.cooldown = new[] { 18f };
             aegis.castRange = new[] { 0f };
@@ -227,6 +259,7 @@ namespace LastStand.EditorTools.Gameplay
             sunfall.targetTeam = TeamFilter.Enemies;
             sunfall.maxLevel = 3;
             sunfall.castPoint = 0.3f;
+            sunfall.castAnimation = UnitPrefabFactory.SkillAnim.Sunfall;
             sunfall.manaCost = new[] { 150f, 200f, 250f };
             sunfall.cooldown = new[] { 70f, 60f, 50f };
             sunfall.castRange = new[] { 12f };
@@ -250,6 +283,7 @@ namespace LastStand.EditorTools.Gameplay
             def.role = HeroRole.Carry;
             def.lore = "Last knight of the Dawn order, sworn to hold the three fronts until the sun rises again.";
             def.portrait = U.UiSprite("portrait_sun_warden.png");
+            def.cardPortrait = HeroPortraits.Load("aurel");
             def.prefab = units.SunWarden;
             def.stats = new UnitStats
             {
@@ -330,8 +364,71 @@ namespace LastStand.EditorTools.Gameplay
             config.fountainDamagePerSecond = 300f;
             config.structureDestroyedVfx = vfx.StructureDestroyed;
             config.unitDeathVfx = vfx.UnitDeath;
+            config.audio = BuildAudioLibrary();
             EditorUtility.SetDirty(config);
             return config;
+        }
+
+        // ================= Выбор героя =================
+
+        /// <summary>
+        /// Список героев для экрана выбора: Aurel и заготовки будущих героев (имя, роль, описание — шаблон для дизайнера).
+        /// Заготовка становится доступной, когда ей назначат HeroDefinition с префабом.
+        /// </summary>
+        private static void BuildHeroRoster(HeroDefinition aurel)
+        {
+            var roster = U.LoadOrCreate<HeroRoster>(HudBuilder.HeroRosterPath);
+            HeroRoster.Entry Placeholder(string name, string title, HeroRole role, string lore) =>
+                new HeroRoster.Entry { name = name, title = title, role = role, lore = lore, portrait = HeroPortraits.Load(name.ToLowerInvariant()) };
+            roster.heroes = new[]
+            {
+                new HeroRoster.Entry { hero = aurel },
+                Placeholder("Vesper", "the Dusk Blade", HeroRole.Carry,
+                    "A duelist who walks between the fronts and strikes where the line is thinnest."),
+                Placeholder("Bastion", "the Iron Oath", HeroRole.Tank,
+                    "A living wall of the Dawn: where Bastion stands, the lane does not fall."),
+                Placeholder("Lyra", "the Dawnsinger", HeroRole.Support,
+                    "Her hymns mend wounds and turn the tide of a failing push."),
+                Placeholder("Morrow", "the Grave Tide", HeroRole.Carry,
+                    "A Dusk revenant who grows stronger with every soul on the battlefield."),
+                Placeholder("Kael", "the Storm Herald", HeroRole.Support,
+                    "Calls the storms of the shifting weather down upon his enemies.")
+            };
+            EditorUtility.SetDirty(roster);
+        }
+
+        // ================= Звук =================
+
+        /// <summary>Наборы звуков из Kenney Impact Sounds и RPG Audio (CC0). Без папки ThirdParty звука нет.</summary>
+        private static AudioLibrary BuildAudioLibrary()
+        {
+            if (!ThirdPartyArt.HasAudio)
+                return null;
+            var lib = U.LoadOrCreate<AudioLibrary>($"{U.DataDir}/AudioLibrary.asset");
+            lib.meleeHit = Clips("impactPunch_medium_");
+            lib.projectileHit = Clips("impactGeneric_light_");
+            lib.structureHit = Clips("impactPlate_light_");
+            lib.unitDeath = Clips("impactSoft_heavy_");
+            lib.structureDestroyed = Clips("impactMining_");
+            lib.abilityCast = Clips("cloth");
+            lib.footstep = Clips("footstep_grass_");
+            lib.uiClick = Clips("metalClick");
+            lib.uiError = Clips("metalLatch");
+            EditorUtility.SetDirty(lib);
+            return lib;
+        }
+
+        private static AudioClip[] Clips(string prefix)
+        {
+            var list = new System.Collections.Generic.List<AudioClip>();
+            foreach (string guid in AssetDatabase.FindAssets("t:AudioClip", new[] { ThirdPartyArt.AudioDir }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (System.IO.Path.GetFileNameWithoutExtension(path).StartsWith(prefix))
+                    list.Add(AssetDatabase.LoadAssetAtPath<AudioClip>(path));
+            }
+            list.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            return list.ToArray();
         }
 
         private static UnitStats Tower(float hp, float armor, float dmgMin, float dmgMax) => new UnitStats

@@ -41,6 +41,7 @@ namespace LastStand.Heroes
         private int castSlot = -1;
         private float castEnd = -1f;
         private float nextAcquire;
+        private bool moveStarted;
 
         public OrderType CurrentOrder => order;
         public Unit AttackTarget => order == OrderType.AttackUnit ? orderTarget : autoTarget;
@@ -79,7 +80,8 @@ namespace LastStand.Heroes
             ClearOrder();
             order = OrderType.Move;
             orderPoint = point;
-            motor.MoveTo(point);
+            // Под оглушением или корнями путь не строится — приказ ждёт и выполнится, когда эффект спадёт.
+            moveStarted = motor.MoveTo(point);
         }
 
         public void IssueAttack(Unit target)
@@ -145,6 +147,7 @@ namespace LastStand.Heroes
             autoTarget = null;
             castSlot = -1;
             castEnd = -1f;
+            moveStarted = false;
             attack.Cancel();
         }
 
@@ -169,7 +172,11 @@ namespace LastStand.Heroes
             switch (order)
             {
                 case OrderType.Move:
-                    if (!motor.HasDestination && motor.IsReady)
+                    if (!motor.CanMove)
+                        break;
+                    if (!moveStarted)
+                        moveStarted = motor.MoveTo(orderPoint);
+                    else if (!motor.HasDestination)
                         order = OrderType.Idle;
                     else
                         motor.MoveTo(orderPoint);
@@ -226,6 +233,11 @@ namespace LastStand.Heroes
                     return;
                 }
             }
+
+            // Настройка «Автоатака» выключает самостоятельный выбор цели у героя игрока.
+            if (!GameSettings.AutoAttack && LastStand.Match.MatchManager.Instance != null &&
+                LastStand.Match.MatchManager.Instance.PlayerHero == unit)
+                return;
 
             if (Time.time >= nextAcquire)
             {
@@ -317,7 +329,7 @@ namespace LastStand.Heroes
                 }
 
                 castEnd = Time.time + def.castPoint;
-                if (animator != null) animator.PlayCast(def.castPoint);
+                if (animator != null) animator.PlayCast(def.castPoint, def.castAnimation);
             }
 
             if (Time.time < castEnd)

@@ -1,5 +1,6 @@
 using System;
 using LastStand.Abilities;
+using LastStand.Audio;
 using LastStand.Core;
 using LastStand.Heroes;
 using LastStand.Match;
@@ -72,7 +73,7 @@ namespace LastStand.Controls
             if (mouse == null || keyboard == null || viewCamera == null)
                 return;
 
-            if (match != null && match.Phase == MatchPhase.Ended)
+            if ((match != null && match.Phase == MatchPhase.Ended) || GamePause.IsPaused)
             {
                 CancelMode();
                 HoveredUnit = null;
@@ -83,7 +84,9 @@ namespace LastStand.Controls
             Vector2 mousePos = mouse.position.ReadValue();
             Ray ray = viewCamera.ScreenPointToRay(mousePos);
             bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            HoveredUnit = overUI ? null : UnitPicker.Pick(ray);
+            // Свой герой не перехватывает клики по врагам рядом с ним (кроме прицеливания союзной способностью).
+            Unit ignore = mode == Mode.TargetAbility && TargetsAllies() ? null : hero;
+            HoveredUnit = overUI ? null : UnitPicker.Pick(viewCamera, mousePos, ignore);
 
             if (hero == null)
             {
@@ -130,8 +133,17 @@ namespace LastStand.Controls
 
         private void HandleHotkeys(Keyboard kb)
         {
+            // Esc сначала отменяет прицеливание, иначе открывает меню паузы.
             if (kb.escapeKey.wasPressedThisFrame)
-                CancelMode();
+            {
+                if (mode != Mode.Normal)
+                    CancelMode();
+                else
+                {
+                    GamePause.RequestToggle();
+                    return;
+                }
+            }
 
             if (kb.qKey.wasPressedThisFrame) BeginAbility(0);
             if (kb.wKey.wasPressedThisFrame) BeginAbility(1);
@@ -176,8 +188,41 @@ namespace LastStand.Controls
                 return;
             }
 
+            if (GameSettings.QuickCast && TryQuickCast(slot, def))
+                return;
+
             mode = Mode.TargetAbility;
             pendingSlot = slot;
+            GameAudio.PlayUi(error: false);
+        }
+
+        /// <summary>Быстрое применение: цель — юнит или точка под курсором в момент нажатия клавиши.</summary>
+        private bool TryQuickCast(int slot, AbilityDefinition def)
+        {
+            Mouse mouse = Mouse.current;
+            if (mouse == null || viewCamera == null)
+                return false;
+            Ray ray = viewCamera.ScreenPointToRay(mouse.position.ReadValue());
+            if (def.targeting == AbilityTargeting.UnitTarget)
+            {
+                // Нет подходящей цели под курсором — переходим в обычное прицеливание.
+                if (HoveredUnit == null || !def.IsValidTarget(hero, HoveredUnit))
+                    return false;
+                CancelMode();
+                return controller.IssueCast(slot, HoveredUnit, HoveredUnit.Position);
+            }
+            if (!TryGroundPoint(ray, out Vector3 point))
+                return false;
+            CancelMode();
+            return controller.IssueCast(slot, null, point);
+        }
+
+        private bool TargetsAllies()
+        {
+            if (abilities == null || pendingSlot < 0)
+                return false;
+            AbilityDefinition def = abilities[pendingSlot].Definition;
+            return def != null && def.targetTeam != TeamFilter.Enemies;
         }
 
         private void CancelMode()
@@ -191,7 +236,14 @@ namespace LastStand.Controls
 
         private void UpdateNormal(Mouse mouse, Ray ray, bool overUI)
         {
-            if (indicator != null) indicator.Hide();
+            if (indicator != null)
+            {
+                // Кольцо под врагом под курсором: видно, кого атакуешь, ещё до клика.
+                if (HoveredUnit != null && CombatMath.IsEnemy(hero.Team, HoveredUnit.Team))
+                    indicator.ShowHover(HoveredUnit, !HoveredUnit.IsInvulnerable);
+                else
+                    indicator.Hide();
+            }
             if (overUI)
                 return;
 

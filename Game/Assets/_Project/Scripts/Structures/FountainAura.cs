@@ -16,6 +16,7 @@ namespace LastStand.Structures
         [SerializeField] private float damagePerSecond = 300f;
 
         private readonly List<Unit> buffer = new List<Unit>(16);
+        private float damageTimer;
 
         public void Configure(TeamSide side, float auraRadius, float healPercent, float manaPercent, float dps)
         {
@@ -29,6 +30,12 @@ namespace LastStand.Structures
         private void Update()
         {
             float dt = Time.deltaTime;
+            // Лечение плавное, а урон — тиками, чтобы не слать событие урона каждый кадр.
+            damageTimer -= dt;
+            bool damageTick = damageTimer <= 0f;
+            if (damageTick)
+                damageTimer += Unit.DamageTickInterval;
+
             UnitRegistry.Query(transform.position, radius, team, TeamFilter.All, buffer);
             for (int i = 0; i < buffer.Count; i++)
             {
@@ -38,9 +45,9 @@ namespace LastStand.Structures
                     u.Heal(u.MaxHealth * healPercentPerSecond * 0.01f * dt);
                     u.RestoreMana(u.MaxMana * manaPercentPerSecond * 0.01f * dt);
                 }
-                else if (CombatMath.IsEnemy(team, u.Team))
+                else if (damageTick && CombatMath.IsEnemy(team, u.Team))
                 {
-                    u.ApplyDamage(new DamageInfo(damagePerSecond * dt, DamageType.Pure, null));
+                    u.ApplyDamage(new DamageInfo(damagePerSecond * Unit.DamageTickInterval, DamageType.Pure, null));
                 }
             }
         }

@@ -3,7 +3,6 @@ using LastStand.Controls;
 using LastStand.Creeps;
 using LastStand.EditorTools.MapGeneration;
 using LastStand.Match;
-using LastStand.Prototype;
 using LastStand.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -81,9 +80,7 @@ namespace LastStand.EditorTools.Gameplay
         {
             var scene = EditorSceneManager.GetActiveScene();
 
-            // Убираем прототип и предыдущую установку геймплея.
-            foreach (var mover in Object.FindObjectsByType<TestHeroMover>(FindObjectsInactive.Include))
-                Object.DestroyImmediate(mover.gameObject);
+            // Убираем предыдущую установку геймплея.
             foreach (GameObject root in scene.GetRootGameObjects())
             {
                 if (root.name == GameplayRootName || root.GetComponent<HealthBarLayer>() != null ||
@@ -139,6 +136,7 @@ namespace LastStand.EditorTools.Gameplay
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
+            MainMenuSceneBuilder.RegisterBuildScenes();
             Selection.activeGameObject = gameplay;
         }
     }

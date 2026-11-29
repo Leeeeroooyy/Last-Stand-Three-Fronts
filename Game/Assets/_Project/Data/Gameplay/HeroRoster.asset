@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 620e9be2bf25e3349a756cf6b23047e0, type: 3}
+  m_Name: HeroRoster
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Heroes.HeroRoster
+  heroes:
+  - hero: {fileID: 11400000, guid: da63a66edd8e87c4e8e14a5cedbb5348, type: 2}
+    name: ???
+    title: 
+    role: 0
+    lore: 
+    portrait: {fileID: 0}
+  - hero: {fileID: 0}
+    name: Vesper
+    title: the Dusk Blade
+    role: 0
+    lore: A duelist who walks between the fronts and strikes where the line is thinnest.
+    portrait: {fileID: 21300000, guid: fe5543891c50002479d5887b3210dfe3, type: 3}
+  - hero: {fileID: 0}
+    name: Bastion
+    title: the Iron Oath
+    role: 1
+    lore: 'A living wall of the Dawn: where Bastion stands, the lane does not fall.'
+    portrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
+  - hero: {fileID: 0}
+    name: Lyra
+    title: the Dawnsinger
+    role: 2
+    lore: Her hymns mend wounds and turn the tide of a failing push.
+    portrait: {fileID: 21300000, guid: be32d41546961564e9eadaad4d3132d7, type: 3}
+  - hero: {fileID: 0}
+    name: Morrow
+    title: the Grave Tide
+    role: 0
+    lore: A Dusk revenant who grows stronger with every soul on the battlefield.
+    portrait: {fileID: 21300000, guid: e0137db22d67c2b49b238cb495cd3e9b, type: 3}
+  - hero: {fileID: 0}
+    name: Kael
+    title: the Storm Herald
+    role: 2
+    lore: Calls the storms of the shifting weather down upon his enemies.
+    portrait: {fileID: 21300000, guid: 5e37b09e97a54c4459a9b6769cc4f075, type: 3}

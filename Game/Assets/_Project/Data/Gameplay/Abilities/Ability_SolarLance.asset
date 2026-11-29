@@ -21,6 +21,7 @@ MonoBehaviour:
   targeting: 3
   targetTeam: 0
   castPoint: 0.25
+  castAnimation: Skill_Lance
   manaCost:
   - 90
   - 100
