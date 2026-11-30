@@ -10,12 +10,14 @@ namespace LastStand.Core
     public static class VfxPool
     {
         private static readonly Dictionary<GameObject, Stack<GameObject>> pools = new Dictionary<GameObject, Stack<GameObject>>();
+        private static readonly List<Renderer> rendererBuffer = new List<Renderer>(16);
         private static Transform root;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             pools.Clear();
+            rendererBuffer.Clear();
             root = null;
         }
 
@@ -91,6 +93,13 @@ namespace LastStand.Core
                 Object.Destroy(go);
                 return;
             }
+
+            // Эффект мог быть скрыт туманом войны вместе с юнитом — из пула он должен выходить видимым.
+            go.GetComponentsInChildren(true, rendererBuffer);
+            for (int i = 0; i < rendererBuffer.Count; i++)
+                if (rendererBuffer[i] != null)
+                    rendererBuffer[i].forceRenderingOff = false;
+            rendererBuffer.Clear();
 
             go.SetActive(false);
             go.transform.SetParent(Root, false);

@@ -32,6 +32,8 @@ namespace LastStand.UI
 
         private Unit unit;
         private Hero hero;
+
+        public UiTheme Theme => theme;
         private HeroAbilities abilities;
         private int shownLevel = -1;
 
@@ -100,7 +102,7 @@ namespace LastStand.UI
             bool hasMana = unit.MaxMana > 0f;
             manaFill.fillAmount = hasMana ? unit.ManaFraction : 0f;
             manaText.SetText("{0:0}/{1:0}", Mathf.Floor(unit.Mana), unit.MaxMana);
-            manaRegenText.SetText("+{0:1}", unit.BaseStats.manaRegen);
+            manaRegenText.SetText("+{0:1}", unit.ManaRegen);
 
             // Характеристики: урон (с бонусами), броня, скорость бега.
             if (damageText != null)

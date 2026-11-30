@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3cfd173c4c6c7704b9fe802186c153ec, type: 3}
+  m_Name: Ability_Anthem
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.AnthemAbility
+  displayName: Anthem
+  description: 'Raises an anthem around Cantor. Its effect follows his current stance and changes the moment the stance changes. A: allies deal more attack damage, enemies less. B: allies heal, enemies take magic damage. C: allies run faster, enemies slower.'
+  icon: {fileID: 21300000, guid: c7c78290c756b41469315dea04c942a6, type: 3}
+  element: 0
+  isUltimate: 1
+  maxLevel: 3
+  targeting: 0
+  targetTeam: 2
+  castPoint: 0
+  castAnimation: 
+  manaCost:
+  - 150
+  - 200
+  - 250
+  cooldown:
+  - 90
+  - 80
+  - 70
+  castRange:
+  - 0
+  areaRadius:
+  - 9
+  lineWidth: 0
+  duration:
+  - 10
+  tickInterval: 0.25
+  damagePercent:
+  - 15
+  - 22
+  - 30
+  healPerSecond:
+  - 20
+  - 30
+  - 40
+  damagePerSecond:
+  - 20
+  - 30
+  - 40
+  damageType: 1
+  moveSpeedPercent:
+  - 15
+  - 20
+  - 25
+  hasteId: anthem_haste
+  slowId: anthem_slow
+  ringVfx: {fileID: 7141463069991997645, guid: 1fdbc8f0c4e8d044db184eca6732cf32, type: 3}
+  castVfx: {fileID: 14771889999058961, guid: ab1a7756f032c8e49817c71bd46bbc6c, type: 3}

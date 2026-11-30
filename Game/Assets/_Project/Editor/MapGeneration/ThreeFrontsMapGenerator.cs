@@ -31,12 +31,49 @@ namespace LastStand.EditorTools.MapGeneration
             Generate();
         }
 
+        /// <summary>
+        /// Пакетная генерация без диалогов (для Unity -batchmode):
+        /// Unity.exe -batchmode -projectPath Game -executeMethod LastStand.EditorTools.MapGeneration.ThreeFrontsMapGenerator.GenerateBatch -logFile -
+        /// Генерирует карту, ставит в сцену геймплей (как Last Stand ▸ Gameplay ▸ Setup Scene Only), сохраняет сцену и ассеты.
+        /// В логе — строка «[Batch] OK» или «[Batch] FAILED: …»; в пакетном режиме Unity завершается с кодом 0 или 1.
+        /// </summary>
+        public static void GenerateBatch()
+        {
+            bool ok = false;
+            try
+            {
+                Generate();
+
+                if (Gameplay.GameplayAssetBuilder.IsBuilt)
+                    Gameplay.GameplaySceneSetup.Apply(openMapScene: true);
+                else
+                    Debug.LogWarning("[Batch] Ассеты геймплея не собраны (нет MatchConfig/HUD) — сцена карты без матча. Запустите Last Stand ▸ Gameplay ▸ Build All.");
+
+                var scene = EditorSceneManager.GetActiveScene();
+                if (scene.path != ScenePath)
+                    throw new System.InvalidOperationException($"Активна сцена «{scene.path}», ожидалась {ScenePath}.");
+                if (!EditorSceneManager.SaveScene(scene))
+                    throw new System.InvalidOperationException($"Не удалось сохранить {ScenePath}.");
+                AssetDatabase.SaveAssets();
+                ok = true;
+                Debug.Log($"[Batch] OK: карта сгенерирована и сохранена ({ScenePath}), лагерей: {L.Camps.Count}.");
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogError($"[Batch] FAILED: {e}");
+            }
+
+            if (Application.isBatchMode)
+                EditorApplication.Exit(ok ? 0 : 1);
+        }
+
         public static void Generate()
         {
             try
             {
                 Progress("Ассеты (текстуры, материалы, префабы)…", 0.05f);
                 MapAssetFactory assets = MapAssetFactory.BuildAll();
+                L.SetCamps(CampPositions());
 
                 Progress("Новая сцена…", 0.2f);
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -383,6 +420,28 @@ namespace LastStand.EditorTools.MapGeneration
                 Place(a.Chest, chests, p, Yaw(-p) + (float)rng.NextDouble() * 40f - 20f, $"Chest_{i + 1}");
                 ClearZones.Add((p, 4.5f));
             }
+
+            // Поляны лагерей нейтралов (сами крипы появляются в игре по MatchConfig.neutrals).
+            foreach (Vector2 camp in L.Camps)
+                ClearZones.Add((camp, L.CampGladeRadius));
+        }
+
+        /// <summary>
+        /// Центры лагерей нейтралов: из MatchConfig (если геймплей собран и лагеря заданы), иначе — значения по умолчанию.
+        /// </summary>
+        private static List<Vector2> CampPositions()
+        {
+            LastStand.Creeps.NeutralCampPlacement[] placements = null;
+            LastStand.Match.MatchConfig config = Gameplay.GameplayAssetBuilder.ExistingConfig;
+            if (config != null && config.neutrals != null && config.neutrals.camps != null && config.neutrals.camps.Length > 0)
+                placements = config.neutrals.camps;
+            if (placements == null)
+                placements = LastStand.Creeps.NeutralSettings.DefaultCamps();
+
+            var result = new List<Vector2>(placements.Length);
+            foreach (var c in placements)
+                result.Add(c.position);
+            return result;
         }
 
         private static void BuildLanePaths(Transform root)
@@ -418,13 +477,18 @@ namespace LastStand.EditorTools.MapGeneration
 
         private static void BuildForest(Transform world, MapAssetFactory a)
         {
+            Transform forest = Group("Forest", world);
+            BuildTrees(Group("Trees", forest), a);
+            BuildRocks(Group("Rocks", forest), a);
+            BuildBushes(Group("Bushes", forest), a);
+        }
+
+        private static void BuildTrees(Transform trees, MapAssetFactory a)
+        {
             var rng = new System.Random(Seed);
             float R() => (float)rng.NextDouble();
-            Transform forest = Group("Forest", world);
-            Transform trees = Group("Trees", forest);
-            Transform rocks = Group("Rocks", forest);
 
-            const float spacing = 3f, jitter = 1.1f, edge = 88f;
+            const float spacing = 2.8f, jitter = 1.1f, edge = 88f;
             for (float gx = -edge; gx < edge; gx += spacing)
             for (float gz = -edge; gz < edge; gz += spacing)
             {
@@ -436,32 +500,106 @@ namespace LastStand.EditorTools.MapGeneration
                 if (L.RiverDistance(p) < 9.5f && outer < 83f) continue;
                 if (L.BaseFactor(p) > 0.05f && outer < L.PlayHalf) continue;
                 if (InClearZone(p)) continue;
-                if (R() > 0.9f) continue;
+
+                // Маска плотности: чаща чередуется с редколесьем; за краем игровой зоны — сплошной лес.
+                float density = Mathf.PerlinNoise(p.x * 0.07f + 91.3f, p.y * 0.07f + 27.1f);
+                float keep = outer > L.PlayHalf ? 0.9f : Mathf.Lerp(0.5f, 0.98f, L.SmoothStep(0.3f, 0.7f, density));
+                if (R() > keep) continue;
 
                 TeamSide side = L.DuskFactor(p) + (R() - 0.5f) * 0.3f > 0.5f ? TeamSide.Dusk : TeamSide.Dawn;
                 GameObject[] set = a.Trees[side];
                 var prefab = set[rng.Next(set.Length)];
                 var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, trees);
                 go.transform.SetPositionAndRotation(Ground(p, -0.15f), Quaternion.Euler(0f, R() * 360f, 0f));
-                float s = Mathf.Lerp(0.9f, 1.35f, R()) * (outer > L.PlayHalf ? 1.15f : 1f) * (p.y < -L.PlayHalf + 6f ? 0.8f : 1f);
+                // В глубине леса деревья крупнее, у троп — мельче: силуэт чащи читается лучше.
+                float depth = 1f + 0.25f * L.SmoothStep(6f, 14f, L.WalkwayDistance(p));
+                float s = Mathf.Lerp(0.9f, 1.35f, R()) * depth * (outer > L.PlayHalf ? 1.15f : 1f) * (p.y < -L.PlayHalf + 6f ? 0.8f : 1f);
                 go.transform.localScale = new Vector3(s, s * Mathf.Lerp(0.9f, 1.15f, R()), s);
             }
+        }
 
+        private static void BuildRocks(Transform rocks, MapAssetFactory a)
+        {
+            var rng = new System.Random(Seed + 3);
+            float R() => (float)rng.NextDouble();
+
+            bool Free(Vector2 p) =>
+                L.LaneDistance(p) >= 6f && L.CorridorDistance(p) >= 2.6f && L.RiverDistance(p) >= 6.5f &&
+                L.BaseFactor(p) <= 0.05f && !InClearZone(p);
+
+            void PlaceRock(Vector2 p, float minScale, float maxScale)
+            {
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(a.Rocks[rng.Next(a.Rocks.Length)], rocks);
+                go.transform.SetPositionAndRotation(Ground(p, -0.1f), Quaternion.Euler(R() * 20f - 10f, R() * 360f, R() * 20f - 10f));
+                float s = Mathf.Lerp(minScale, maxScale, R() * R());
+                go.transform.localScale = new Vector3(s * Mathf.Lerp(0.9f, 1.4f, R()), s, s * Mathf.Lerp(0.9f, 1.4f, R()));
+            }
+
+            // Россыпь камней: больше по краям линий и у реки.
             int placed = 0;
             for (int attempt = 0; attempt < 4000 && placed < 170; attempt++)
             {
                 var p = new Vector2((R() * 2f - 1f) * 80f, (R() * 2f - 1f) * 80f);
-                float lane = L.LaneDistance(p);
                 bool riverBank = L.RiverDistance(p) is > 6.5f and < 10.5f;
-                if (lane < 6f || L.CorridorDistance(p) < 2.6f || InClearZone(p)) continue;
-                if (L.BaseFactor(p) > 0.05f) continue;
-                if (L.RiverDistance(p) < 6.5f) continue;
-                if (!riverBank && lane > 12f && R() < 0.5f) continue; // больше камней по краям линий и у реки
+                if (!Free(p)) continue;
+                if (!riverBank && L.LaneDistance(p) > 12f && R() < 0.5f) continue;
+                PlaceRock(p, 0.45f, 1.5f);
+                placed++;
+            }
 
-                var go = (GameObject)PrefabUtility.InstantiatePrefab(a.Rocks[rng.Next(a.Rocks.Length)], rocks);
-                go.transform.SetPositionAndRotation(Ground(p, -0.1f), Quaternion.Euler(R() * 20f - 10f, R() * 360f, R() * 20f - 10f));
-                float s = Mathf.Lerp(0.45f, 1.5f, R() * R());
-                go.transform.localScale = new Vector3(s * Mathf.Lerp(0.9f, 1.4f, R()), s, s * Mathf.Lerp(0.9f, 1.4f, R()));
+            // Камни по краю полян лагерей; тропинка к поляне остаётся свободной (Free не ставит камни на тропы).
+            foreach (Vector2 camp in L.Camps)
+            {
+                int ring = 0;
+                for (int attempt = 0; attempt < 24 && ring < 4; attempt++)
+                {
+                    float angle = R() * Mathf.PI * 2f;
+                    float radius = L.CampGladeRadius + 0.8f + R() * 1.6f;
+                    Vector2 p = camp + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                    if (!Free(p)) continue;
+                    PlaceRock(p, 0.7f, 1.3f);
+                    ring++;
+                }
+            }
+
+            // Валуны на холмах.
+            foreach (var mound in L.Mounds)
+            {
+                int count = 0;
+                for (int attempt = 0; attempt < 24 && count < 5; attempt++)
+                {
+                    Vector2 p = mound.pos + new Vector2(R() * 2f - 1f, R() * 2f - 1f) * (mound.radius * 0.6f);
+                    if (!Free(p)) continue;
+                    PlaceRock(p, 0.9f, 1.8f);
+                    count++;
+                }
+            }
+        }
+
+        /// <summary>Подлесок: кусты без коллайдеров (не влияют на NavMesh), гуще у троп, линий и полян.</summary>
+        private static void BuildBushes(Transform bushes, MapAssetFactory a)
+        {
+            var rng = new System.Random(Seed + 7);
+            float R() => (float)rng.NextDouble();
+
+            const int maxBushes = 700;
+            int placed = 0;
+            for (int attempt = 0; attempt < 12000 && placed < maxBushes; attempt++)
+            {
+                var p = new Vector2((R() * 2f - 1f) * L.PlayHalf, (R() * 2f - 1f) * L.PlayHalf);
+                float lane = L.LaneDistance(p);
+                float corridor = L.CorridorDistance(p);
+                if (lane < L.LaneHalfWidth + 1.2f || corridor < 2.2f) continue;
+                if (L.RiverDistance(p) < 8.5f || L.BaseFactor(p) > 0.05f || L.BorderFactor(p) > 0.2f) continue;
+                if (InClearZone(p)) continue;
+                bool edgeBand = corridor < 4.5f || lane < L.LaneHalfWidth + 3.5f || L.CampDistance(p) < L.CampGladeRadius + 2.5f;
+                if (!edgeBand && R() < 0.7f) continue; // в глубине леса — реже
+
+                TeamSide side = L.DuskFactor(p) + (R() - 0.5f) * 0.3f > 0.5f ? TeamSide.Dusk : TeamSide.Dawn;
+                var go = (GameObject)PrefabUtility.InstantiatePrefab(a.Bushes[side], bushes);
+                go.transform.SetPositionAndRotation(Ground(p, -0.05f), Quaternion.Euler(0f, R() * 360f, 0f));
+                float s = Mathf.Lerp(0.7f, 1.25f, R());
+                go.transform.localScale = new Vector3(s, s * Mathf.Lerp(0.85f, 1.1f, R()), s);
                 placed++;
             }
         }

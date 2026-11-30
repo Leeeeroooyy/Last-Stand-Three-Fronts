@@ -9,6 +9,7 @@ namespace LastStand.Controls
     /// <summary>
     /// Клавиши для тестирования (только в редакторе и отладочных сборках):
     /// F5 — полное здоровье, мана и сброс перезарядок героя; F6 — убить своего героя (проверка возрождения);
+    /// F7 — +1000 золота; F8 — +1 уровень героя;
     /// F9 — разрушить вражеский Ancient (проверка победы); F10 — свой Ancient (проверка поражения).
     /// </summary>
     public sealed class DevCheats : MonoBehaviour
@@ -45,6 +46,20 @@ namespace LastStand.Controls
                 Debug.Log("[Cheat] Герой убит (проверка возрождения).");
             }
 
+            if (match.PlayerHero != null)
+            {
+                var progression = match.PlayerHero.GetComponent<Heroes.HeroProgression>();
+                if (progression != null && kb.f7Key.wasPressedThisFrame)
+                {
+                    progression.AddGold(1000);
+                    Debug.Log("[Cheat] +1000 золота.");
+                }
+                if (progression != null && kb.f8Key.wasPressedThisFrame)
+                {
+                    progression.GrantLevel();
+                    Debug.Log($"[Cheat] Уровень героя: {progression.Level}.");
+                }
+            }
             if (kb.f9Key.wasPressedThisFrame)
                 DestroyAncient(CombatMath.Opponent(match.PlayerTeam));
             if (kb.f10Key.wasPressedThisFrame)

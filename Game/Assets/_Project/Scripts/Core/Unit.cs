@@ -29,6 +29,9 @@ namespace LastStand.Core
         [SerializeField] private Transform hitPoint;
 
         private readonly List<ActiveStatus> statuses = new List<ActiveStatus>();
+        private readonly List<IUnitStatSource> statSources = new List<IUnitStatSource>(2);
+        private float bonusMaxHealth;
+        private float bonusMaxMana;
         private int protectionLocks;
         private float health;
         private float mana;
@@ -75,9 +78,9 @@ namespace LastStand.Core
         public void RecalculateModelBounds() => modelBounds = UnitBounds.Measure(transform, radius, barHeight);
 
         public float Health => health;
-        public float MaxHealth => baseStats.maxHealth;
+        public float MaxHealth => baseStats.maxHealth + bonusMaxHealth;
         public float Mana => mana;
-        public float MaxMana => baseStats.maxMana;
+        public float MaxMana => baseStats.maxMana + bonusMaxMana;
         public float HealthFraction => MaxHealth > 0f ? health / MaxHealth : 0f;
         public float ManaFraction => MaxMana > 0f ? mana / MaxMana : 0f;
 
@@ -95,13 +98,20 @@ namespace LastStand.Core
         public float MoveSpeed { get; private set; }
         public float AttackSpeed { get; private set; }
         public float BonusDamage { get; private set; }
+        /// <summary>Прибавка к урону атаки в % от источников (аура и т.п.); 0 — без изменений.</summary>
+        public float DamagePercent { get; private set; }
+        /// <summary>Множитель урона атаки: 1 + DamagePercent / 100 (не меньше 0).</summary>
+        public float DamageMultiplier => Mathf.Max(0f, 1f + DamagePercent / 100f);
         public float HealthRegen { get; private set; }
+        public float ManaRegen { get; private set; }
+        /// <summary>Итоговая доля поглощаемого магического урона.</summary>
+        public float MagicResist { get; private set; }
         public float AttackRange => baseStats.attackRange;
         public float AcquisitionRange => baseStats.acquisitionRange;
         public float AttackInterval => baseStats.baseAttackTime / (AttackSpeed / 100f);
         public float AttackWindup => baseStats.attackPoint / (AttackSpeed / 100f);
         public float AttackBackswing => baseStats.attackBackswing / (AttackSpeed / 100f);
-        public float AverageDamage => (baseStats.damageMin + baseStats.damageMax) * 0.5f + BonusDamage;
+        public float AverageDamage => ((baseStats.damageMin + baseStats.damageMax) * 0.5f + BonusDamage) * DamageMultiplier;
 
         // =====================================================================
 
@@ -149,10 +159,9 @@ namespace LastStand.Core
         {
             initialized = true;
             IsAlive = true;
-            health = baseStats.maxHealth;
-            mana = baseStats.maxMana;
             ClearStatuses();
-            RecalculateStats();
+            health = MaxHealth;
+            mana = MaxMana;
         }
 
         private void Update()
@@ -166,7 +175,7 @@ namespace LastStand.Core
             if (health < MaxHealth)
                 health = Mathf.Min(MaxHealth, health + HealthRegen * dt);
             if (mana < MaxMana)
-                mana = Mathf.Min(MaxMana, mana + baseStats.manaRegen * dt);
+                mana = Mathf.Min(MaxMana, mana + ManaRegen * dt);
         }
 
         // ---------- Урон и лечение ----------
@@ -184,7 +193,7 @@ namespace LastStand.Core
                     amount *= CombatMath.ArmorMultiplier(Armor);
                     break;
                 case DamageType.Magical:
-                    amount *= 1f - baseStats.magicResist;
+                    amount *= 1f - MagicResist;
                     break;
             }
 
@@ -247,6 +256,26 @@ namespace LastStand.Core
         {
             protectionLocks = value ? 1 : 0;
         }
+
+        // ---------- Прибавки к характеристикам (уровень, предметы) ----------
+
+        /// <summary>Подключить источник прибавок (уровень героя, инвентарь). Пересчитывает характеристики.</summary>
+        public void AddStatSource(IUnitStatSource source)
+        {
+            if (source == null || statSources.Contains(source))
+                return;
+            statSources.Add(source);
+            RecalculateStats();
+        }
+
+        public void RemoveStatSource(IUnitStatSource source)
+        {
+            if (statSources.Remove(source))
+                RecalculateStats();
+        }
+
+        /// <summary>Пересчитать характеристики (источник прибавок изменился: новый уровень, куплен предмет).</summary>
+        public void RefreshStats() => RecalculateStats();
 
         // ---------- Эффекты ----------
 
@@ -379,17 +408,39 @@ namespace LastStand.Core
                 else speedPercent += d.moveSpeedPercent;
             }
 
-            Armor = armor;
-            AttackSpeed = Mathf.Clamp(attackSpeed, 20f, 700f);
-            BonusDamage = bonusDamage;
-            HealthRegen = regen;
+            var bonus = new UnitStatBonus();
+            for (int i = 0; i < statSources.Count; i++)
+                statSources[i].AddStats(ref bonus);
+
+            // При росте максимума здоровье и мана сохраняют долю (как в Dota).
+            float oldMaxHealth = MaxHealth;
+            float oldMaxMana = MaxMana;
+            bonusMaxHealth = bonus.maxHealth;
+            bonusMaxMana = bonus.maxMana;
+            if (IsAlive && initialized)
+            {
+                if (oldMaxHealth > 0f && !Mathf.Approximately(oldMaxHealth, MaxHealth))
+                    health = Mathf.Clamp(health / oldMaxHealth * MaxHealth, 0.001f, MaxHealth);
+                if (oldMaxMana > 0f && !Mathf.Approximately(oldMaxMana, MaxMana))
+                    mana = Mathf.Clamp(mana / oldMaxMana * MaxMana, 0f, MaxMana);
+                else if (oldMaxMana <= 0f)
+                    mana = Mathf.Min(mana, MaxMana);
+            }
+
+            Armor = armor + bonus.armor;
+            AttackSpeed = Mathf.Clamp(attackSpeed + bonus.attackSpeed, 20f, 700f);
+            BonusDamage = bonusDamage + bonus.damage;
+            DamagePercent = bonus.damagePercent;
+            HealthRegen = regen + bonus.healthRegen;
+            ManaRegen = baseStats.manaRegen + bonus.manaRegen;
+            MagicResist = 1f - (1f - baseStats.magicResist) * (1f - Mathf.Clamp01(bonus.magicResist));
             States = states;
-            MoveSpeed = Mathf.Max(1f, baseStats.moveSpeed * (1f + (speedPercent + slowest) / 100f));
+            MoveSpeed = Mathf.Max(1f, baseStats.moveSpeed * (1f + (speedPercent + bonus.moveSpeedPercent + slowest) / 100f));
         }
 
         /// <summary>Случайный урон атаки с учётом бонусов.</summary>
         public float RollAttackDamage() =>
-            UnityEngine.Random.Range(baseStats.damageMin, baseStats.damageMax) + BonusDamage;
+            (UnityEngine.Random.Range(baseStats.damageMin, baseStats.damageMax) + BonusDamage) * DamageMultiplier;
 
 #if UNITY_EDITOR
         private void OnDrawGizmosSelected()

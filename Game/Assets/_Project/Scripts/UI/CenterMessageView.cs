@@ -1,3 +1,4 @@
+using System.Globalization;
 using LastStand.Audio;
 using LastStand.Controls;
 using LastStand.Match;
@@ -29,10 +30,23 @@ namespace LastStand.UI
             headlineGroup.alpha = 0f;
         }
 
+        private void OnEnable() => MatchManager.LastStandStarted += OnLastStandStarted;
+
         private void OnDisable()
         {
+            MatchManager.LastStandStarted -= OnLastStandStarted;
             if (commander != null) commander.Notify -= ShowError;
             commander = null;
+        }
+
+        private void OnLastStandStarted()
+        {
+            MatchManager match = MatchManager.Instance;
+            float multiplier = match != null && match.Config != null && match.Config.respawn != null
+                ? match.Config.respawn.lastStandMultiplier
+                : 2f;
+            // Знак «×» может отсутствовать в шрифте — используется латинская «x».
+            ShowHeadline("LAST STAND", "RESPAWN TIME x" + multiplier.ToString("0.##", CultureInfo.InvariantCulture), 3.5f);
         }
 
         public void ShowError(string message)

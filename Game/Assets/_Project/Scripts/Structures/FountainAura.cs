@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace LastStand.Structures
 {
-    /// <summary>Фонтан базы: быстро лечит союзников и сжигает врагов в радиусе.</summary>
+    /// <summary>Фонтан базы: быстро лечит союзников и сжигает врагов в радиусе (нейтралов не трогает).</summary>
     [DisallowMultipleComponent]
     public sealed class FountainAura : MonoBehaviour
     {
@@ -45,7 +45,7 @@ namespace LastStand.Structures
                     u.Heal(u.MaxHealth * healPercentPerSecond * 0.01f * dt);
                     u.RestoreMana(u.MaxMana * manaPercentPerSecond * 0.01f * dt);
                 }
-                else if (damageTick && CombatMath.IsEnemy(team, u.Team))
+                else if (damageTick && u.Team != TeamSide.Neutral && CombatMath.IsEnemy(team, u.Team))
                 {
                     u.ApplyDamage(new DamageInfo(damagePerSecond * Unit.DamageTickInterval, DamageType.Pure, null));
                 }

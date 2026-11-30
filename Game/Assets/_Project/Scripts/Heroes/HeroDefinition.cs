@@ -11,6 +11,20 @@ namespace LastStand.Heroes
         Support = 2
     }
 
+    /// <summary>Прибавка характеристик за каждый уровень героя после первого.</summary>
+    [System.Serializable]
+    public sealed class HeroGrowth
+    {
+        public float health = 80f;
+        public float mana = 30f;
+        public float damage = 2.5f;
+        public float armor = 0.3f;
+        [Tooltip("Скорость атаки (100 = базовая).")]
+        public float attackSpeed = 2f;
+        public float healthRegen = 0.12f;
+        public float manaRegen = 0.06f;
+    }
+
     /// <summary>Описание героя: префаб, характеристики, четыре способности, портрет.</summary>
     [CreateAssetMenu(menuName = "Last Stand/Hero Definition", fileName = "Hero_")]
     public sealed class HeroDefinition : ScriptableObject
@@ -35,6 +49,8 @@ namespace LastStand.Heroes
             baseAttackTime = 1.7f, attackPoint = 0.35f, attackBackswing = 0.3f,
             moveSpeed = 6f, turnRate = 900f, acquisitionRange = 7f, visionRange = 14f
         };
+        [Header("Рост за уровень")]
+        public HeroGrowth growth = new HeroGrowth();
         public float bodyRadius = 0.5f;
         public float barHeight = 2.9f;
 

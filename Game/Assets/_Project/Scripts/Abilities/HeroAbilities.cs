@@ -131,7 +131,7 @@ namespace LastStand.Abilities
 
         public static string ErrorText(AbilityCastError error) => error switch
         {
-            AbilityCastError.NotLearned => "Ability not learned",
+            AbilityCastError.NotLearned => "Ability not learned (Ctrl + key to learn)",
             AbilityCastError.Passive => "Passive ability",
             AbilityCastError.OnCooldown => "Ability on cooldown",
             AbilityCastError.NotEnoughMana => "Not enough mana",

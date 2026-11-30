@@ -41,8 +41,12 @@ namespace LastStand.Core
         }
 
         /// <summary>Ближайший живой юнит по фильтру команды в радиусе (от края до края).</summary>
+        /// <param name="includeNeutrals">
+        /// false — пропускать юнитов команды <see cref="TeamSide.Neutral"/> (например, башни не трогают нейтралов).
+        /// </param>
         public static Unit FindClosest(Vector3 position, TeamSide relativeTo, TeamFilter filter, float range,
-            Unit exclude = null, bool includeStructures = true, bool includeInvulnerable = false)
+            Unit exclude = null, bool includeStructures = true, bool includeInvulnerable = false,
+            bool includeNeutrals = true)
         {
             Unit best = null;
             float bestDistance = float.MaxValue;
@@ -54,6 +58,8 @@ namespace LastStand.Core
                 if (!includeStructures && u.IsStructure)
                     continue;
                 if (!includeInvulnerable && u.IsInvulnerable)
+                    continue;
+                if (!includeNeutrals && u.Team == TeamSide.Neutral)
                     continue;
 
                 float d = CombatMath.FlatDistance(position, u.Position) - u.Radius;

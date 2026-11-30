@@ -1,8 +1,10 @@
 using LastStand.Audio;
 using LastStand.Core;
 using LastStand.Creeps;
+using LastStand.Economy;
 using LastStand.Heroes;
 using LastStand.Map;
+using LastStand.Vision;
 using UnityEngine;
 
 namespace LastStand.Match
@@ -24,7 +26,7 @@ namespace LastStand.Match
         [Header("Игрок")]
         public TeamSide playerTeam = TeamSide.Dawn;
         public HeroDefinition playerHero;
-        [Tooltip("Время возрождения героя, с (этап 2: будет расти по ходу матча).")]
+        [Tooltip("Устарело: время возрождения теперь считается по разделу Respawn (respawn.baseTime и др.). Поле оставлено для совместимости с ассетом и билдером.")]
         public float heroRespawnTime = 6f;
 
         [Header("Крипы")]
@@ -53,6 +55,18 @@ namespace LastStand.Match
         public float fountainManaPercent = 6f;
         [Tooltip("Урон врагам в радиусе фонтана, ед/с.")]
         public float fountainDamagePerSecond = 300f;
+
+        [Header("Экономика: золото, опыт, уровни, магазин")]
+        public EconomySettings economy = new EconomySettings();
+
+        [Header("Нейтральные крипы леса")]
+        public NeutralSettings neutrals = new NeutralSettings();
+
+        [Header("Возрождение героев и фаза Last Stand")]
+        public RespawnSettings respawn = new RespawnSettings();
+
+        [Header("Туман войны")]
+        public FogOfWarSettings fogOfWar = new FogOfWarSettings();
 
         [Header("Эффекты")]
         public GameObject structureDestroyedVfx;

@@ -1,4 +1,5 @@
 using LastStand.Core;
+using LastStand.Map;
 using LastStand.Units;
 using UnityEngine;
 
@@ -7,6 +8,7 @@ namespace LastStand.Structures
     /// <summary>
     /// Башня: держит цель, пока та в радиусе; ищет ближайшего врага;
     /// переключается на вражеского героя, атакующего союзного героя в зоне башни.
+    /// Нейтральных крипов башня не атакует никогда.
     /// </summary>
     [RequireComponent(typeof(Unit), typeof(UnitAttack))]
     [DisallowMultipleComponent]
@@ -17,6 +19,7 @@ namespace LastStand.Structures
         private Unit target;
         private float nextThink;
 
+        /// <summary>Текущая цель башни (null — нет цели).</summary>
         public Unit Target => target;
 
         private void Awake()
@@ -36,23 +39,28 @@ namespace LastStand.Structures
             if (Time.time >= nextThink)
             {
                 nextThink = Time.time + 0.2f;
-                if (target != null && (!target.IsAlive || target.IsInvulnerable || !attack.InRange(target)))
+                if (target != null && (!IsValidTarget(target) || !attack.InRange(target)))
                     target = null;
                 if (target == null)
                     target = UnitRegistry.FindClosest(unit.Position, unit.Team, TeamFilter.Enemies,
-                        unit.AttackRange + unit.Radius, unit, includeStructures: false);
+                        unit.AttackRange + unit.Radius, unit, includeStructures: false, includeNeutrals: false);
             }
 
             if (target != null && attack.Tick(target) == AttackStatus.NoTarget)
                 target = null;
         }
 
+        /// <summary>Башня бьёт только живых уязвимых врагов, но не нейтралов.</summary>
+        private static bool IsValidTarget(Unit candidate) =>
+            candidate.IsAlive && !candidate.IsInvulnerable && candidate.Team != TeamSide.Neutral;
+
         private void OnAnyDamaged(Unit victim, DamageInfo info, float amount)
         {
             if (!unit.IsAlive || !info.IsAttack || info.Source == null || !victim.IsHero || victim.Team != unit.Team)
                 return;
             Unit aggressor = info.Source;
-            if (!aggressor.IsHero || !CombatMath.IsEnemy(unit.Team, aggressor.Team) || aggressor == target)
+            if (!aggressor.IsHero || aggressor.Team == TeamSide.Neutral || !CombatMath.IsEnemy(unit.Team, aggressor.Team) ||
+                aggressor == target)
                 return;
             if (attack.InRange(aggressor) && attack.InRange(victim, 2f))
                 target = aggressor;

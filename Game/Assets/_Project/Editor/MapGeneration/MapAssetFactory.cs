@@ -43,6 +43,7 @@ namespace LastStand.EditorTools.MapGeneration
         public GameObject Shrine;
         public GameObject Chest;
         public readonly Dictionary<TeamSide, GameObject[]> Trees = new Dictionary<TeamSide, GameObject[]>();
+        public readonly Dictionary<TeamSide, GameObject> Bushes = new Dictionary<TeamSide, GameObject>();
         public GameObject[] Rocks;
 
         private readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
@@ -248,9 +249,37 @@ namespace LastStand.EditorTools.MapGeneration
 
         private Material WaterMaterial()
         {
+            // Стилизованная вода (Art/Shaders/StylizedWater.shader): волны, преломление, цвет по глубине,
+            // пена, размытое отражение без «наклеенного» солнца. Если шейдера нет — старый вариант на URP Lit.
+            var waterShader = Shader.Find("LastStand/StylizedWater");
+            if (waterShader != null)
+            {
+                var w = new Material(waterShader) { name = "M_Water" };
+                w.SetColor("_ShallowColor", new Color(0.27f, 0.55f, 0.6f));
+                w.SetColor("_DeepColor", new Color(0.06f, 0.24f, 0.36f));
+                w.SetFloat("_DepthMax", 1.2f);
+                w.SetFloat("_Clarity", 0.55f);
+                w.SetFloat("_WaveScale", 0.35f);
+                w.SetFloat("_WaveSpeed", 0.45f);
+                w.SetFloat("_WaveStrength", 0.55f);
+                w.SetVector("_FlowDirection", new Vector4(0.7f, -0.7f, 0f, 0f));
+                w.SetFloat("_ReflectionStrength", 0.4f);
+                w.SetFloat("_ReflectionRoughness", 0.5f);
+                w.SetFloat("_ReflectionMax", 0.65f);
+                w.SetFloat("_FresnelPower", 4f);
+                w.SetFloat("_SpecularPower", 420f);
+                w.SetFloat("_SpecularIntensity", 0.9f);
+                w.SetFloat("_RefractionStrength", 0.025f);
+                w.SetColor("_FoamColor", new Color(0.92f, 0.96f, 0.95f, 0.85f));
+                w.SetFloat("_FoamDepth", 0.15f);
+                w.SetFloat("_FoamScale", 2.2f);
+                w.SetFloat("_ShadowStrength", 0.55f);
+                return SaveOrReplace(w, $"{MaterialsDir}/M_Water.mat");
+            }
+
             var m = new Material(LitShader()) { name = "M_Water" };
             m.SetColor("_BaseColor", new Color(0.16f, 0.46f, 0.6f, 0.7f));
-            m.SetFloat("_Smoothness", 0.93f);
+            m.SetFloat("_Smoothness", 0.55f);
             m.SetFloat("_Metallic", 0f);
             m.SetFloat("_Surface", 1f);
             m.SetFloat("_Blend", 0f);
@@ -396,11 +425,18 @@ namespace LastStand.EditorTools.MapGeneration
                 var leaves = Team("Leaves", side);
                 var leavesAlt = materials[$"Leaves_{side}Alt"];
                 var list = new List<GameObject>();
-                for (int i = 0; i < treeMeshes.Length; i++)
+                int variants = ThirdPartyArt.HasNature ? ThirdPartyArt.TreeModelCount : treeMeshes.Length;
+                for (int i = 0; i < variants; i++)
                 {
-                    // Имена префабов прежние: уже сгенерированная карта подхватит новые модели без перегенерации.
-                    var go = new GameObject($"{treeMeshes[i].name}_{side}");
-                    if (ThirdPartyArt.HasNature)
+                    bool thirdParty = ThirdPartyArt.HasNature && ThirdPartyArt.HasTreeModel(i);
+                    if (i >= treeMeshes.Length && !thirdParty)
+                        continue; // для дополнительных вариантов заглушек нет
+                    // Имена первых четырёх префабов прежние: уже сгенерированная карта подхватит новые модели без перегенерации.
+                    string prefabName = i < treeMeshes.Length
+                        ? $"{treeMeshes[i].name}_{side}"
+                        : $"Tree_{ThirdPartyArt.TreeModelName(i)}_{side}";
+                    var go = new GameObject(prefabName);
+                    if (thirdParty)
                         ThirdPartyArt.BuildTree(go, i, side);
                     else
                         Part(go, "Mesh", treeMeshes[i], M("Bark"), i == 3 || i == 1 ? leavesAlt : leaves);
@@ -409,6 +445,27 @@ namespace LastStand.EditorTools.MapGeneration
                     list.Add(SavePrefab(go, "Trees"));
                 }
                 Trees[side] = list.ToArray();
+            }
+
+            // Кусты подлеска: без коллайдеров (не попадают в NavMesh) и без теней
+            var bushMesh = SaveMesh(new LowPolyMeshBuilder()
+                .Blob(0, LowPolyMeshBuilder.TRS(new Vector3(0f, 0.35f, 0f)), 0.75f, 0.22f, new System.Random(909), 0.7f)
+                .Build("Bush_A"));
+            foreach (TeamSide side in new[] { TeamSide.Dawn, TeamSide.Dusk })
+            {
+                var go = new GameObject($"Bush_{side}");
+                if (ThirdPartyArt.HasBush)
+                {
+                    ThirdPartyArt.BuildBush(go, side);
+                }
+                else
+                {
+                    Part(go, "Mesh", bushMesh, materials[$"Leaves_{side}Alt"]);
+                    foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
+                        r.shadowCastingMode = ShadowCastingMode.Off;
+                }
+                GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+                Bushes[side] = SavePrefab(go, "Bushes");
             }
 
             // Камни

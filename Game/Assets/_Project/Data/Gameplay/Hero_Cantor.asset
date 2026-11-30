@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37000f4e8d7ac314fa0add0021927753, type: 3}
+  m_Name: Hero_Cantor
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Heroes.HeroDefinition
+  heroName: Cantor
+  title: the Chorus Warden
+  role: 2
+  lore: 'A warden of the Dawn whose battle hymns change with his stance: a call to strike, a song to endure, a rhythm to march.'
+  portrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
+  cardPortrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
+  accentColor: {r: 0.4, g: 0.95, b: 0.5, a: 1}
+  prefab: {fileID: 6888047652589301588, guid: c5ad6077c27fb6741b7feb9c4e077a06, type: 3}
+  stats:
+    maxHealth: 736
+    healthRegen: 2.2
+    maxMana: 320
+    manaRegen: 1.4
+    armor: 4
+    magicResist: 0.25
+    damageMin: 44
+    damageMax: 52
+    attackRange: 1.4
+    baseAttackTime: 1.7
+    attackSpeed: 110
+    attackPoint: 0.35
+    attackBackswing: 0.35
+    projectileSpeed: 0
+    moveSpeed: 6.2
+    turnRate: 1000
+    acquisitionRange: 7
+    visionRange: 14
+    goldBounty: 0
+    xpBounty: 0
+  growth:
+    health: 95
+    mana: 30
+    damage: 2.5
+    armor: 0.3
+    attackSpeed: 2
+    healthRegen: 0.12
+    manaRegen: 0.06
+  bodyRadius: 0.5
+  barHeight: 3.2
+  abilities:
+  - {fileID: 11400000, guid: 82a8c190f43847949a6b9a0243c3a54a, type: 2}
+  - {fileID: 11400000, guid: 7b939c7717d65c64ab8fa15d42b35337, type: 2}
+  - {fileID: 11400000, guid: ecfd2c41e5182c645aa202483c04e2b4, type: 2}
+  - {fileID: 11400000, guid: e16becd9a42734d43aa2693d6de3b469, type: 2}
