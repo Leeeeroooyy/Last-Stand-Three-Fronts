@@ -39,13 +39,14 @@ namespace LastStand.Abilities
         public void ResetCooldown() => CooldownRemaining = 0f;
     }
 
-    /// <summary>Четыре способности героя (Q, W, E, R).</summary>
+    /// <summary>Четыре способности героя (по умолчанию Q, W, E, R — клавиши переназначаются).</summary>
     [RequireComponent(typeof(Unit))]
     [DisallowMultipleComponent]
     public sealed class HeroAbilities : MonoBehaviour
     {
         public const int SlotCount = 4;
-        public static readonly string[] Hotkeys = { "Q", "W", "E", "R" };
+        /// <summary>Подпись клавиши способности с учётом переназначения.</summary>
+        public static string Hotkey(int slot) => KeyBindings.Short(GameAction.Ability1 + slot);
 
         [SerializeField] private AbilityDefinition[] definitions = new AbilityDefinition[SlotCount];
         [Tooltip("Стартовые уровни (этап 2: прокачка за опыт).")]

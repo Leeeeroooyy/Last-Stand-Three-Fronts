@@ -31,8 +31,22 @@ namespace LastStand.EditorTools.Gameplay
             }
             HairLine(p, new Vector2(0f, 440f + 214f), 1040f); // от нижнего края панели высотой 880
 
-            // Область строк
-            RectTransform content = Rect("Content", p, new Vector2(0.5f, 0.5f), new Vector2(0f, -50f), new Vector2(RowWidth, 520f));
+            // Область строк с прокруткой (вкладка управления длиннее окна)
+            RectTransform viewport = Rect("Viewport", p, new Vector2(0.5f, 0.5f), new Vector2(0f, -50f), new Vector2(RowWidth + 60f, 520f));
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var hit = viewport.gameObject.AddComponent<Image>(); // прозрачная — ловит колесо мыши между строками
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            RectTransform content = Rect("Content", viewport, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(RowWidth, 520f), new Vector2(0.5f, 1f));
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.viewport = viewport;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 36f;
+            scroll.inertia = false;
+            scroll.verticalScrollbar = BuildScrollbar(viewport);
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
             var layout = content.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.spacing = 6f;
             layout.childAlignment = TextAnchor.UpperCenter;
@@ -51,6 +65,7 @@ namespace LastStand.EditorTools.Gameplay
             GameObject choice = ChoiceRowTemplate(templates.transform);
             GameObject slider = SliderRowTemplate(templates.transform);
             GameObject info = InfoRowTemplate(templates.transform);
+            GameObject key = KeyRowTemplate(templates.transform);
 
             var view = group.gameObject.AddComponent<SettingsView>();
             U.Set(view, "group", group);
@@ -60,6 +75,8 @@ namespace LastStand.EditorTools.Gameplay
             U.Set(view, "choiceTemplate", choice);
             U.Set(view, "sliderTemplate", slider);
             U.Set(view, "infoTemplate", info);
+            U.Set(view, "keyTemplate", key);
+            U.Set(view, "scroll", scroll);
             U.Set(view, "resetButton", reset);
             U.Set(view, "backButton", back);
             U.Set(view, "audioLibrary", U.Load<LastStand.Audio.AudioLibrary>($"{U.DataDir}/AudioLibrary.asset"));
@@ -108,6 +125,35 @@ namespace LastStand.EditorTools.Gameplay
             Txt(row, "Value", "KEY", boldFont, null, 17f, Theme.cream, TextAlignmentOptions.Right,
                 new Vector2(220f, 0f), new Vector2(500f, 40f), 2f);
             return row.gameObject;
+        }
+
+        /// <summary>Строка переназначения: кнопка с названием клавиши; клик — ждать новую клавишу.</summary>
+        private GameObject KeyRowTemplate(Transform parent)
+        {
+            RectTransform row = RowBase(parent, "KeyRow");
+            MakeButton(row, "Bind", "KEY", new Vector2(275f, 0f), new Vector2(330f, 44f), 18f);
+            return row.gameObject;
+        }
+
+        /// <summary>Тонкая полоса прокрутки у правого края области строк.</summary>
+        private static Scrollbar BuildScrollbar(RectTransform viewport)
+        {
+            RectTransform track = Rect("Scrollbar", viewport, new Vector2(1f, 0.5f), new Vector2(-6f, 0f), new Vector2(6f, 500f));
+            var trackImg = track.gameObject.AddComponent<Image>();
+            trackImg.color = new Color(1f, 0.92f, 0.75f, 0.06f);
+            RectTransform area = Rect("Sliding Area", track, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            area.anchorMin = Vector2.zero;
+            area.anchorMax = Vector2.one;
+            RectTransform handle = Rect("Handle", area, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            handle.anchorMin = Vector2.zero;
+            handle.anchorMax = Vector2.one;
+            var handleImg = handle.gameObject.AddComponent<Image>();
+            handleImg.color = new Color(0.86f, 0.7f, 0.42f, 0.75f);
+            var bar = track.gameObject.AddComponent<Scrollbar>();
+            bar.handleRect = handle;
+            bar.targetGraphic = handleImg;
+            bar.direction = Scrollbar.Direction.BottomToTop;
+            return bar;
         }
 
         // ---------- Пауза ----------

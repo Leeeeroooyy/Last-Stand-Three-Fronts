@@ -88,7 +88,11 @@ namespace LastStand.Core
             if (go == null)
                 return;
             var tag = go.GetComponent<PooledObject>();
-            if (tag == null || tag.Prefab == null)
+            // Родитель как раз выключается (выход из матча, смена сцены) — Unity запрещает переподчинять
+            // объект в этот момент, поэтому такой эффект не возвращается в пул, а удаляется.
+            Transform parent = go.transform.parent;
+            bool parentDeactivating = parent != null && parent != root && !parent.gameObject.activeInHierarchy;
+            if (tag == null || tag.Prefab == null || parentDeactivating)
             {
                 Object.Destroy(go);
                 return;

@@ -16,7 +16,9 @@ namespace LastStand.EditorTools.Gameplay
     public sealed class VfxFactory
     {
         public GameObject HitSpark, FireBurst, LanceProjectile, LeapTakeoff, LeapLand, AegisAura, SunfallTelegraph,
-            SunfallImpact, Burn, Stun, StructureDestroyed, UnitDeath;
+            SunfallImpact, Burn, Stun, StructureDestroyed, UnitDeath, GoldDrop;
+        /// <summary>Эффекты способностей лесных крипов.</summary>
+        public GameObject NeutralHeal, SporeCloud, SpikeBurst;
         public GameObject CreepProjectileDawn, CreepProjectileDusk, TowerProjectileDawn, TowerProjectileDusk;
         public Mesh GroundQuad;
 
@@ -81,6 +83,10 @@ namespace LastStand.EditorTools.Gameplay
             Stun = Save(BuildStun());
             StructureDestroyed = Save(BuildStructureDestroyed());
             UnitDeath = Save(BuildUnitDeath());
+            GoldDrop = Save(BuildGoldDrop());
+            NeutralHeal = Save(BuildNeutralHeal());
+            SporeCloud = Save(BuildSporeCloud());
+            SpikeBurst = Save(BuildSpikeBurst());
             CreepProjectileDawn = Save(BuildOrb("VFX_Projectile_Creep_Dawn", Sun, 0.22f, 0.22f, false));
             CreepProjectileDusk = Save(BuildOrb("VFX_Projectile_Creep_Dusk", DuskGlow, 0.22f, 0.22f, false));
             TowerProjectileDawn = Save(BuildOrb("VFX_Projectile_Tower_Dawn", Sun, 0.42f, 0.4f, true));
@@ -88,6 +94,108 @@ namespace LastStand.EditorTools.Gameplay
         }
 
         private static GameObject Save(GameObject go) => U.SavePrefab(go, U.VfxPrefabDir);
+
+        // ================= Золото за добивание =================
+
+        /// <summary>
+        /// Монеты: фонтанчик над убитым юнитом, затем полёт к герою (GoldCoinFlight).
+        /// Частицы испускаются вручную (Emit) — их число зависит от награды.
+        /// </summary>
+        private GameObject BuildGoldDrop()
+        {
+            Material coin = U.Particle("M_FX_Coin", CoinTexture(), additive: false);
+            coin.SetColor("_BaseColor", new Color(1.35f, 1.3f, 1.2f, 1f)); // чуть выше 1 — монеты слегка ловят bloom
+            EditorUtility.SetDirty(coin);
+
+            var root = Root("VFX_GoldDrop", 1.8f);
+            ParticleSystem coins = PS(root, "Coins", coin, ps =>
+            {
+                var m = ps.main;
+                m.playOnAwake = false;
+                m.startLifetime = Range(1.4f, 1.6f);
+                m.startSpeed = Range(4.5f, 7f);
+                m.startSize = Range(0.42f, 0.55f);
+                m.gravityModifier = 1.6f;
+                m.maxParticles = 16;
+                var shape = ps.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 38f;
+                shape.radius = 0.25f;
+                shape.rotation = new Vector3(-90f, 0f, 0f); // конус вверх
+
+                // «Переворот» монеты: ширина спрайта качается, у каждой монеты своя фаза.
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.separateAxes = true;
+                sol.x = new ParticleSystem.MinMaxCurve(1f, Flip(0f), Flip(0.5f));
+                sol.y = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, 1f));
+                sol.z = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, 1f));
+
+                var col = ps.colorOverLifetime;
+                col.enabled = true;
+                var g = new Gradient();
+                g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                    new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.85f), new GradientAlphaKey(0f, 1f) });
+                col.color = g;
+            });
+            coins.GetComponent<ParticleSystemRenderer>().sortingFudge = -20f; // поверх прочих эффектов на месте смерти
+
+            // Короткая золотая вспышка в момент добивания.
+            Flash(root, 1.1f, new Color(1f, 0.82f, 0.35f, 0.7f), 0.14f);
+
+            var flight = root.AddComponent<LastStand.Economy.GoldCoinFlight>();
+            var so = new SerializedObject(flight);
+            so.FindProperty("coins").objectReferenceValue = coins;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return root;
+        }
+
+        private static AnimationCurve Flip(float phase)
+        {
+            var keys = new Keyframe[13];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float t = i / (keys.Length - 1f);
+                keys[i] = new Keyframe(t, 0.25f + 0.75f * Mathf.Abs(Mathf.Cos((t * 5f + phase) * Mathf.PI)));
+            }
+            return new AnimationCurve(keys);
+        }
+
+        /// <summary>Процедурная монета: ободок, гурт, внутреннее кольцо и блик (fx_coin.png, создаётся один раз).</summary>
+        private static Texture2D CoinTexture()
+        {
+            const string name = "fx_coin.png";
+            string path = $"{ArtImportSettings.FxDir}/{name}";
+            if (!System.IO.File.Exists(path))
+            {
+                const int size = 64;
+                var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+                var px = new Color32[size * size];
+                Color rim = new Color(0.72f, 0.45f, 0.1f), face = new Color(1f, 0.8f, 0.28f), deep = new Color(0.86f, 0.6f, 0.16f);
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + 0.5f) / size * 2f - 1f, v = (y + 0.5f) / size * 2f - 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    float a = Mathf.Clamp01((0.94f - r) * size * 0.5f);
+                    Color c = r > 0.76f ? rim : face;
+                    if (r > 0.52f && r < 0.6f) c = deep;                              // внутреннее кольцо
+                    if (r > 0.8f && Mathf.Repeat(Mathf.Atan2(v, u) * 12f, 1f) < 0.5f) // насечки по гурту
+                        c = Color.Lerp(c, rim * 0.8f, 0.6f);
+                    c = Color.Lerp(c, c * 0.72f, Mathf.Clamp01(-(u + v) * 0.5f + 0.2f)); // тень к нижнему левому краю
+                    float hl = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, v), new Vector2(-0.32f, 0.38f)) / 0.32f);
+                    c = Color.Lerp(c, new Color(1f, 0.97f, 0.82f), hl * hl * 0.9f);  // блик
+                    c.a = a;
+                    px[y * size + x] = c;
+                }
+                tex.SetPixels32(px);
+                System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+                UnityEngine.Object.DestroyImmediate(tex);
+                AssetDatabase.ImportAsset(path);
+            }
+            return U.FxTexture(name);
+        }
 
         // ================= Помощники частиц =================
 
@@ -544,6 +652,83 @@ namespace LastStand.EditorTools.Gameplay
                 SizeOverLife(ps, 1f, 0f);
                 ColorOverLife(ps, new Color(1f, 0.85f, 0.5f, 1f), Ember);
             });
+            return root;
+        }
+
+        // ---------- Лесные крипы ----------
+
+        private static readonly Color Leaf = new Color(0.55f, 1f, 0.45f);
+        private static readonly Color Spore = new Color(0.62f, 0.78f, 0.3f, 0.6f);
+
+        /// <summary>Лечение шамана: зелёная вспышка и поднимающиеся искры на цели.</summary>
+        private GameObject BuildNeutralHeal()
+        {
+            var root = Root("VFX_NeutralHeal", 1.4f);
+            Flash(root, 1.8f, new Color(0.5f, 1f, 0.45f, 0.7f), 0.25f);
+            PS(root, "Motes", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.startLifetime = Range(0.7f, 1.1f);
+                m.startSize = Range(0.12f, 0.24f);
+                m.startColor = Leaf;
+                Burst(ps, 18);
+                Circle(ps, 0.55f, 0.2f);
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.World;
+                vel.x = Range(0f, 0f);
+                vel.z = Range(0f, 0f);
+                vel.y = Range(1.4f, 2.6f);
+                SizeOverLife(ps, 1f, 0f);
+                ColorOverLife(ps, new Color(0.8f, 1f, 0.6f, 1f), new Color(0.3f, 0.9f, 0.3f, 0f), 0.1f);
+            });
+            return root;
+        }
+
+        /// <summary>Облако спор: зеленоватая пыль у земли (масштаб 1 ≈ радиус 2,5 м).</summary>
+        private GameObject BuildSporeCloud()
+        {
+            var root = Root("VFX_SporeCloud", 2.2f);
+            PS(root, "Spores", softAlpha, ps =>
+            {
+                var m = ps.main;
+                m.startLifetime = Range(1.2f, 1.9f);
+                m.startSpeed = Range(0.6f, 2.2f);
+                m.startSize = Range(1f, 1.8f);
+                m.startColor = Spore;
+                Burst(ps, 22);
+                Sphere(ps, 0.6f);
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.World;
+                vel.x = Range(0f, 0f);
+                vel.z = Range(0f, 0f);
+                vel.y = Range(0.2f, 0.6f);
+                SizeOverLife(ps, 0.6f, 1.3f, 0.4f);
+                ColorOverLife(ps, Spore, new Color(0.5f, 0.65f, 0.25f, 0f), 0.1f);
+            });
+            PS(root, "Specks", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.startLifetime = Range(0.8f, 1.4f);
+                m.startSpeed = Range(1.5f, 3.5f);
+                m.startSize = Range(0.06f, 0.12f);
+                m.startColor = new Color(0.85f, 1f, 0.45f);
+                Burst(ps, 30);
+                Sphere(ps, 0.4f);
+                ColorOverLife(ps, new Color(0.9f, 1f, 0.5f, 1f), new Color(0.6f, 0.9f, 0.3f, 0f));
+            });
+            return root;
+        }
+
+        /// <summary>Взрыв шипов слизня: разлетающиеся острые искры и пыль.</summary>
+        private GameObject BuildSpikeBurst()
+        {
+            var root = Root("VFX_SpikeBurst", 1.2f);
+            Flash(root, 2.4f, new Color(0.7f, 1f, 0.5f, 0.6f), 0.15f);
+            GroundRing(root, 5f, new Color(0.6f, 0.95f, 0.45f, 0.8f), 0.35f);
+            Sparks(root, 26, 6f, 11f, new Color(0.9f, 1f, 0.8f), 0.35f, 0.8f);
+            DustPuff(root, 10, 0.6f, 3f, 1f, 0.7f);
             return root;
         }
 

@@ -134,6 +134,8 @@ namespace LastStand.EditorTools.Gameplay
             eventSystem.AddComponent<EventSystem>();
             eventSystem.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
 
+            AtmosphereBuilder.Apply();
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             MainMenuSceneBuilder.RegisterBuildScenes();
