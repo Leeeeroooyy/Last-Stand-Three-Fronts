@@ -36,6 +36,7 @@ MonoBehaviour:
     acquisitionRange: 8
     visionRange: 12
     goldBounty: 50
+    goldBountyMax: 57
     xpBounty: 69
   bodyRadius: 0.45
   barHeight: 2.3

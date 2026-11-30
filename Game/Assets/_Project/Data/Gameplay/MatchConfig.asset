@@ -44,6 +44,7 @@ MonoBehaviour:
     acquisitionRange: 10.5
     visionRange: 16
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   - maxHealth: 2400
     healthRegen: 0
@@ -64,6 +65,7 @@ MonoBehaviour:
     acquisitionRange: 10.5
     visionRange: 16
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   - maxHealth: 2700
     healthRegen: 0
@@ -84,6 +86,7 @@ MonoBehaviour:
     acquisitionRange: 10.5
     visionRange: 16
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   - maxHealth: 2900
     healthRegen: 0
@@ -104,6 +107,7 @@ MonoBehaviour:
     acquisitionRange: 10.5
     visionRange: 16
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   towerProjectileDawn: {fileID: 1955892497852020711, guid: 8481ec0b0bc927e40bf112e14f06cb3b, type: 3}
   towerProjectileDusk: {fileID: 1816599278755514599, guid: e6f3f1b8ed8398d4793d7bb75cd0373b, type: 3}
@@ -127,6 +131,7 @@ MonoBehaviour:
     acquisitionRange: 8
     visionRange: 14
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   barracksRangedStats:
     maxHealth: 1300
@@ -148,6 +153,7 @@ MonoBehaviour:
     acquisitionRange: 8
     visionRange: 14
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   ancientStats:
     maxHealth: 4500
@@ -169,11 +175,973 @@ MonoBehaviour:
     acquisitionRange: 8
     visionRange: 14
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   fountainRadius: 8
   fountainHealPercent: 6
   fountainManaPercent: 6
   fountainDamagePerSecond: 300
+  economy:
+    startingGold: 600
+    passiveGoldPerSecond: 1.5
+    heroKillGoldBase: 110
+    heroKillGoldPerLevel: 8
+    towerTeamGold: 120
+    barracksTeamGold: 100
+    xpShareRange: 18
+    heroKillXpBase: 100
+    heroKillXpPerLevel: 30
+    xpToLevel: 00000000f00000008002000088040000e006000088090000800c0000a00f0000241300000c170000581b0000082000001c250000942a000070300000b0360000543d00005c440000c84b000098530000305c000090650000b86f0000a87a000060860000i
+    ultimateLevels: 060000000c00000012000000i
+    shopRange: 14
+    sellRefund: 0.5
+    shopItems:
+    - id: healing_draught
+      displayName: Healing Draught
+      shortName: Heal
+      description: A bitter brew from the shrine herbalists.
+      category: 0
+      cost: 100
+      icon: {fileID: 21300000, guid: b60d6e5b5172750439bccb9d1f1d9a32, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 400
+      restoreMana: 0
+      restoreDuration: 8
+      chargesPerPurchase: 1
+    - id: mana_flask
+      displayName: Mana Flask
+      shortName: Mana
+      description: Distilled starlight. Tastes of copper.
+      category: 0
+      cost: 90
+      icon: {fileID: 21300000, guid: 0a87c4fe950f0594fbc03cd1bef0e15f, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 220
+      restoreDuration: 6
+      chargesPerPurchase: 1
+    - id: iron_buckler
+      displayName: Iron Buckler
+      shortName: Buckler
+      description: 
+      category: 1
+      cost: 450
+      icon: {fileID: 21300000, guid: a3b7ee3cfc2e3534384d318887b1f877, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 4
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: vital_stone
+      displayName: Vital Stone
+      shortName: Vital
+      description: 
+      category: 1
+      cost: 450
+      icon: {fileID: 21300000, guid: e43ba6d5ebe144547bc0c9e86c909829, type: 3}
+      stats:
+        maxHealth: 220
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: arcane_crystal
+      displayName: Arcane Crystal
+      shortName: Crystal
+      description: 
+      category: 1
+      cost: 450
+      icon: {fileID: 21300000, guid: b7fc3427e7ab9164e90050b1120fdcd9, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 160
+        healthRegen: 0
+        manaRegen: 1
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: quick_gloves
+      displayName: Quick Gloves
+      shortName: Gloves
+      description: 
+      category: 1
+      cost: 450
+      icon: {fileID: 21300000, guid: 180f8af8bfbc7f941aa5c77cf6fd6f12, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 20
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: wayfarer_boots
+      displayName: Wayfarer Boots
+      shortName: Boots
+      description: 
+      category: 1
+      cost: 500
+      icon: {fileID: 21300000, guid: 5ed5c1fa80e378541a0c819e1aa6438d, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 12
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: ring_of_vigor
+      displayName: Ring of Vigor
+      shortName: Vigor
+      description: 
+      category: 1
+      cost: 700
+      icon: {fileID: 21300000, guid: 2c44e65140bfaea488d89080e509b0ad, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 6
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: warden_cloak
+      displayName: Warden Cloak
+      shortName: Cloak
+      description: 
+      category: 1
+      cost: 550
+      icon: {fileID: 21300000, guid: daf63aa1ff2b3ef41ad4301ca5d8564d, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0.15
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: broadblade
+      displayName: Broadblade
+      shortName: Blade
+      description: 
+      category: 1
+      cost: 1000
+      icon: {fileID: 21300000, guid: 1ef353d872726d6498ef3d16a4e2b6cf, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 18
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: swift_treads
+      displayName: Swift Treads
+      shortName: Treads
+      description: 
+      category: 2
+      cost: 1400
+      icon: {fileID: 21300000, guid: 9f4fb637aefc00f47a35e18fcfd1c287, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 25
+        moveSpeedPercent: 18
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: bastion_plate
+      displayName: Bastion Plate
+      shortName: Plate
+      description: 
+      category: 2
+      cost: 2500
+      icon: {fileID: 21300000, guid: b3bc72e7997f25848a2241712509f9bc, type: 3}
+      stats:
+        maxHealth: 250
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 10
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: sunforged_edge
+      displayName: Sunforged Edge
+      shortName: Sunedge
+      description: 
+      category: 2
+      cost: 3000
+      icon: {fileID: 21300000, guid: b04d652967c0da04ea15aec90710a300, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 45
+        attackSpeed: 30
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+    - id: astral_mantle
+      displayName: Astral Mantle
+      shortName: Mantle
+      description: 
+      category: 2
+      cost: 2600
+      icon: {fileID: 21300000, guid: cd392df62220d7b44860071cd7e65fdc, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 350
+        healthRegen: 0
+        manaRegen: 3
+        armor: 0
+        magicResist: 0.2
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+  neutrals:
+    enabled: 1
+    firstSpawnTime: 30
+    respawnInterval: 60
+    blockRadius: 3.5
+    leashRadius: 11
+    tint: {r: 0.62, g: 0.9, b: 0.5, a: 1}
+    campTypes:
+    - name: Orc Warband
+      creeps:
+      - name: Orc Brute
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.55, g: 0.85, b: 0.45, a: 1}
+        scale: 1.05
+        stats:
+          maxHealth: 600
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 2
+          magicResist: 0
+          damageMin: 22
+          damageMax: 27
+          attackRange: 1.2
+          baseAttackTime: 1.35
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 38
+          goldBountyMax: 44
+          xpBounty: 60
+        abilities: []
+      - name: Orc Brute
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.55, g: 0.85, b: 0.45, a: 1}
+        scale: 1.05
+        stats:
+          maxHealth: 600
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 2
+          magicResist: 0
+          damageMin: 22
+          damageMax: 27
+          attackRange: 1.2
+          baseAttackTime: 1.35
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 38
+          goldBountyMax: 44
+          xpBounty: 60
+        abilities: []
+      - name: Orc Shaman
+        prefab: {fileID: 0}
+        model: 1
+        tint: {r: 0.95, g: 0.72, b: 0.4, a: 1}
+        scale: 1
+        stats:
+          maxHealth: 420
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 1
+          magicResist: 0
+          damageMin: 20
+          damageMax: 25
+          attackRange: 5
+          baseAttackTime: 1.6
+          attackSpeed: 100
+          attackPoint: 0.5
+          attackBackswing: 0.4
+          projectileSpeed: 14
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 42
+          goldBountyMax: 48
+          xpBounty: 65
+        abilities:
+        - name: Mending Chant
+          kind: 1
+          cooldown: 8
+          radius: 9
+          amount: 160
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: effect
+            duration: 2
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 4212911882545577561, guid: 6cd5b63b25543ee429389c36242abb68, type: 3}
+          vfxScale: 1
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+    - name: Yeti Den
+      creeps:
+      - name: Frostpelt Yeti
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.82, g: 0.95, b: 1.15, a: 1}
+        scale: 1.2
+        stats:
+          maxHealth: 800
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 3
+          magicResist: 0
+          damageMin: 28
+          damageMax: 34
+          attackRange: 1.2
+          baseAttackTime: 1.5
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 52
+          goldBountyMax: 60
+          xpBounty: 80
+        abilities:
+        - name: Frost Claws
+          kind: 2
+          cooldown: 10
+          radius: 3
+          amount: 0
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: frost_claws
+            duration: 1.5
+            isDebuff: 1
+            moveSpeedPercent: -30
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 0}
+          vfxScale: 1
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+      - name: Monkroose
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.95, g: 0.62, b: 0.35, a: 1}
+        scale: 0.85
+        stats:
+          maxHealth: 380
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 0
+          magicResist: 0
+          damageMin: 14
+          damageMax: 18
+          attackRange: 1.2
+          baseAttackTime: 1
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 5.2
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 28
+          goldBountyMax: 34
+          xpBounty: 45
+        abilities:
+        - name: Pack Frenzy
+          kind: 4
+          cooldown: 10
+          radius: 7
+          amount: 25
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: effect
+            duration: 2
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 0}
+          vfxScale: 1
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+      - name: Monkroose
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.95, g: 0.62, b: 0.35, a: 1}
+        scale: 0.85
+        stats:
+          maxHealth: 380
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 0
+          magicResist: 0
+          damageMin: 14
+          damageMax: 18
+          attackRange: 1.2
+          baseAttackTime: 1
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 5.2
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 28
+          goldBountyMax: 34
+          xpBounty: 45
+        abilities: []
+    - name: Mushroom Grove
+      creeps:
+      - name: Mushroom King
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.6, g: 0.75, b: 1.1, a: 1}
+        scale: 1.4
+        stats:
+          maxHealth: 1300
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 4
+          magicResist: 0
+          damageMin: 42
+          damageMax: 50
+          attackRange: 1.2
+          baseAttackTime: 1.5
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 85
+          goldBountyMax: 95
+          xpBounty: 120
+        abilities:
+        - name: Royal Stomp
+          kind: 0
+          cooldown: 11
+          radius: 3.5
+          amount: 70
+          damageType: 1
+          castTime: 0.7
+          healBelow: 0.75
+          status:
+            id: stun
+            duration: 1.2
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 1
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 495232017416787761, guid: 934bbac7d41ad0841aa622e714447dd6, type: 3}
+            vfxHeight: 1.02
+          vfx: {fileID: 1606201129129160432, guid: d86f26af1de168346b10f94293e80f0b, type: 3}
+          vfxScale: 1
+          telegraphVfx: {fileID: 14771889999058961, guid: ab1a7756f032c8e49817c71bd46bbc6c, type: 3}
+          telegraphScale: 2.2
+      - name: Spore Spitter
+        prefab: {fileID: 0}
+        model: 1
+        tint: {r: 0.75, g: 0.95, b: 0.5, a: 1}
+        scale: 1
+        stats:
+          maxHealth: 450
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 1
+          magicResist: 0
+          damageMin: 24
+          damageMax: 30
+          attackRange: 5
+          baseAttackTime: 1.6
+          attackSpeed: 100
+          attackPoint: 0.5
+          attackBackswing: 0.4
+          projectileSpeed: 14
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 45
+          goldBountyMax: 52
+          xpBounty: 70
+        abilities:
+        - name: Clinging Spores
+          kind: 2
+          cooldown: 10
+          radius: 3
+          amount: 0
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: clinging_spores
+            duration: 2
+            isDebuff: 1
+            moveSpeedPercent: -15
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 0}
+          vfxScale: 1
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+      - name: Mushnub
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 1, g: 0.88, b: 0.68, a: 1}
+        scale: 0.8
+        stats:
+          maxHealth: 420
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 1
+          magicResist: 0
+          damageMin: 18
+          damageMax: 22
+          attackRange: 1.2
+          baseAttackTime: 1.35
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 34
+          goldBountyMax: 40
+          xpBounty: 50
+        abilities:
+        - name: Spore Cloud
+          kind: 5
+          cooldown: 10
+          radius: 3
+          amount: 0
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: spore_cloud
+            duration: 2.5
+            isDebuff: 1
+            moveSpeedPercent: -35
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 1482670069037720773, guid: 2676347bb7a411e47bcefb0fc9f06456, type: 3}
+          vfxScale: 1.2
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+    - name: Demon Circle
+      creeps:
+      - name: Ember Demon
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 1.15, g: 0.45, b: 0.35, a: 1}
+        scale: 1.35
+        stats:
+          maxHealth: 1200
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 3
+          magicResist: 0
+          damageMin: 40
+          damageMax: 48
+          attackRange: 1.2
+          baseAttackTime: 1.45
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 85
+          goldBountyMax: 95
+          xpBounty: 120
+        abilities:
+        - name: Burning Presence
+          kind: 3
+          cooldown: 10
+          radius: 3.5
+          amount: 0
+          damageType: 1
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: ember_burn
+            duration: 1
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 18
+            damageType: 1
+            element: 1
+            attachedVfx: {fileID: 4849760030601193668, guid: a1e2e8f0530592c46bb71f96cbeb00e9, type: 3}
+            vfxHeight: 0.35
+          vfx: {fileID: 0}
+          vfxScale: 1
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+      - name: Spikeling
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.5, g: 1, b: 0.5, a: 1}
+        scale: 0.9
+        stats:
+          maxHealth: 520
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 4
+          magicResist: 0
+          damageMin: 20
+          damageMax: 24
+          attackRange: 1.2
+          baseAttackTime: 1.35
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 38
+          goldBountyMax: 44
+          xpBounty: 55
+        abilities:
+        - name: Spike Burst
+          kind: 5
+          cooldown: 10
+          radius: 3
+          amount: 60
+          damageType: 0
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: effect
+            duration: 2
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 8202904493308233215, guid: d8c2f41836b362045938adef6867da41, type: 3}
+          vfxScale: 0.8
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+      - name: Spikeling
+        prefab: {fileID: 0}
+        model: 0
+        tint: {r: 0.5, g: 1, b: 0.5, a: 1}
+        scale: 0.9
+        stats:
+          maxHealth: 520
+          healthRegen: 1
+          maxMana: 0
+          manaRegen: 0
+          armor: 4
+          magicResist: 0
+          damageMin: 20
+          damageMax: 24
+          attackRange: 1.2
+          baseAttackTime: 1.35
+          attackSpeed: 100
+          attackPoint: 0.4
+          attackBackswing: 0.5
+          projectileSpeed: 0
+          moveSpeed: 4.8
+          turnRate: 720
+          acquisitionRange: 6
+          visionRange: 10
+          goldBounty: 38
+          goldBountyMax: 44
+          xpBounty: 55
+        abilities:
+        - name: Spike Burst
+          kind: 5
+          cooldown: 10
+          radius: 3
+          amount: 60
+          damageType: 0
+          castTime: 0.6
+          healBelow: 0.75
+          status:
+            id: effect
+            duration: 2
+            isDebuff: 1
+            moveSpeedPercent: 0
+            attackSpeedBonus: 0
+            armorBonus: 0
+            damageBonus: 0
+            healthRegenBonus: 0
+            states: 0
+            damagePerSecond: 0
+            damageType: 1
+            element: 0
+            attachedVfx: {fileID: 0}
+            vfxHeight: 0.5
+          vfx: {fileID: 8202904493308233215, guid: d8c2f41836b362045938adef6867da41, type: 3}
+          vfxScale: 0.8
+          telegraphVfx: {fileID: 0}
+          telegraphScale: 1
+    camps:
+    - position: {x: -9, y: -46}
+      campType: 0
+      facing: -30
+    - position: {x: -46, y: -9}
+      campType: 1
+      facing: 120
+    - position: {x: 9, y: 46}
+      campType: 0
+      facing: 150
+    - position: {x: 46, y: 9}
+      campType: 1
+      facing: 300
+    - position: {x: 19, y: -48}
+      campType: 2
+      facing: 31
+    - position: {x: -48, y: 19}
+      campType: 3
+      facing: 59
+    - position: {x: -19, y: 48}
+      campType: 2
+      facing: 211
+    - position: {x: 48, y: -19}
+      campType: 3
+      facing: 239
+  respawn:
+    baseTime: 6
+    perHeroLevel: 2
+    perMatchMinute: 0.25
+    maxTime: 60
+    lastStandStartTime: 900
+    lastStandMultiplier: 2
+  fogOfWar:
+    enabled: 1
+    resolution: 128
+    worldHalfSize: 82
+    updateRate: 10
+    exploredLevel: 0.5
+    fadeSpeed: 4
+    unexploredColor: {r: 0.02, g: 0.03, b: 0.06, a: 0.92}
+    exploredColor: {r: 0.05, g: 0.07, b: 0.12, a: 0.55}
+    overlayShader: {fileID: 0}
   structureDestroyedVfx: {fileID: 8019935611975733189, guid: 271c4ae705e72ac4098d13490e83ab8d, type: 3}
   unitDeathVfx: {fileID: 3761033002959212069, guid: 908bf11aa71a99848b882fd3cf79d729, type: 3}
+  goldDropVfx: {fileID: 1386735206322575451, guid: 035cd84d1ba427944a312daafed9bf4c, type: 3}
   audio: {fileID: 11400000, guid: 72d16784f15671d46bf6095dd8b9bc97, type: 2}

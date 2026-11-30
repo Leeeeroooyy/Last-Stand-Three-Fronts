@@ -116,6 +116,8 @@ namespace LastStand.EditorTools.MapGeneration
                 BuildCamera(setup, heroSpawn);
 
                 RenderSettings.sun = sun;
+                Progress("Атмосфера сторон…", 0.95f);
+                Gameplay.AtmosphereBuilder.Apply();
                 var scene = EditorSceneManager.GetActiveScene();
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene, ScenePath);

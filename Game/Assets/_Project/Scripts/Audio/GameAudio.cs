@@ -72,6 +72,13 @@ namespace LastStand.Audio
             if (lib != null) Play(lib.footstep, position, 0.25f);
         }
 
+        /// <summary>Звон монет за добивание — только у игрока, получившего золото (2D).</summary>
+        public static void PlayGold()
+        {
+            AudioLibrary lib = Library;
+            if (lib != null) Play2D(lib.goldGain, 0.55f);
+        }
+
         public static void PlayUi(bool error)
         {
             AudioLibrary lib = Library;

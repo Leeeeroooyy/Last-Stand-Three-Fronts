@@ -159,7 +159,8 @@ namespace LastStand.Match
                 return;
             }
 #endif
-            SceneManager.LoadScene(scene.buildIndex);
+            if (!LastStand.UI.LoadingScreen.Load(scene.buildIndex))
+                SceneManager.LoadScene(scene.buildIndex);
         }
 
         /// <summary>Выход в стартовое меню (если сцена меню есть в Build Settings, иначе — перезапуск матча).</summary>
@@ -168,7 +169,10 @@ namespace LastStand.Match
             GamePause.Set(false);
             Time.timeScale = 1f;
             if (Application.CanStreamedLevelBeLoaded(SceneNames.MainMenu))
-                SceneManager.LoadScene(SceneNames.MainMenu);
+            {
+                if (!LastStand.UI.LoadingScreen.Load(SceneNames.MainMenu))
+                    SceneManager.LoadScene(SceneNames.MainMenu);
+            }
             else
                 Restart();
         }

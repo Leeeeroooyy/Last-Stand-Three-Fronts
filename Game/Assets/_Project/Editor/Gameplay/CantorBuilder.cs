@@ -455,12 +455,13 @@ namespace LastStand.EditorTools.Gameplay
             def.title = "the Chorus Warden";
             def.role = HeroRole.Support;
             def.lore = "A warden of the Dawn whose battle hymns change with his stance: a call to strike, a song to endure, a rhythm to march.";
-            // Портрет: та же модель Barbarian, что на готовом портрете заготовки (замена — задача арт-директора).
-            Sprite portrait = HeroPortraits.Load("bastion");
-            if (portrait == null)
-                Debug.LogWarning("[Last Stand] Cantor: нет портрета Portraits/portrait_bastion.png — портрет не назначен.");
-            def.portrait = portrait;
-            def.cardPortrait = portrait;
+            // Портреты: свой рендер модели Cantor (оттенок, ракурс, зелёный контровой свет) — карточка и HUD.
+            Sprite card = HeroPortraits.Load("cantor");
+            Sprite hud = HeroPortraits.LoadHud("cantor");
+            if (card == null || hud == null)
+                Debug.LogWarning("[Last Stand] Cantor: нет портретов Portraits/portrait_cantor*.png — запустите Render Hero Portraits.");
+            def.portrait = hud != null ? hud : card;
+            def.cardPortrait = card;
             def.accentColor = DefenseColor;
             def.prefab = prefab;
             // От Aurel: здоровье +15 %, броня +1, урон ниже, остальное как у Aurel.

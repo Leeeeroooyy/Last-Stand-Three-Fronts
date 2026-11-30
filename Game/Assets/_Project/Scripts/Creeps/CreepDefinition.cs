@@ -23,7 +23,7 @@ namespace LastStand.Creeps
             maxHealth = 550f, healthRegen = 0.5f, armor = 2f, damageMin = 19f, damageMax = 23f,
             attackRange = 1.2f, baseAttackTime = 1f, attackPoint = 0.47f, attackBackswing = 0.53f,
             moveSpeed = 5f, turnRate = 720f, acquisitionRange = 7.5f, visionRange = 12f,
-            goldBounty = 40, xpBounty = 57
+            goldBounty = 33, goldBountyMax = 40, xpBounty = 57
         };
         public float bodyRadius = 0.45f;
         public float barHeight = 2.1f;

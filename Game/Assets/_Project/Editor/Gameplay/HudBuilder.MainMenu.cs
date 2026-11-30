@@ -77,12 +77,13 @@ namespace LastStand.EditorTools.Gameplay
                 bodyFont, null, 18f, Theme.cream, TextAlignmentOptions.Center, new Vector2(0f, 88f), new Vector2(740f, 90f), 1f);
             team.lineSpacing = 12f;
             Img(cp, "Divider", "divider.png", Color.white, new Vector2(0f, 26f), new Vector2(420f, 20f));
-            Txt(cp, "AssetsTitle", "ASSETS  ·  CC0", titleFont, null, 22f, Theme.gold, TextAlignmentOptions.Center,
+            Txt(cp, "AssetsTitle", "ASSETS", titleFont, null, 22f, Theme.gold, TextAlignmentOptions.Center,
                 new Vector2(0f, -10f), new Vector2(740f, 30f), 8f);
             var assets = Txt(cp, "Assets",
-                "Characters — KayKit by Kay Lousberg\nNature — Quaternius\nTowers & sounds — Kenney\nFonts — TeX Gyre Pagella, Poppins",
-                bodyFont, null, 17f, Theme.textMuted, TextAlignmentOptions.Center, new Vector2(0f, -88f), new Vector2(740f, 120f), 1f);
-            assets.lineSpacing = 10f;
+                "Characters — KayKit by Kay Lousberg  ·  Nature — Quaternius\nTowers & sounds — Kenney\n" +
+                "Item icons — Lorc, Delapouite, Willdabeast, Zeromancer (game-icons.net, CC BY 3.0)\nFonts — TeX Gyre Pagella, Poppins",
+                bodyFont, null, 16f, Theme.textMuted, TextAlignmentOptions.Center, new Vector2(0f, -88f), new Vector2(760f, 120f), 1f);
+            assets.lineSpacing = 8f;
             Button creditsBack = MakeButton(cp, "Back", "BACK", new Vector2(0f, -228f), new Vector2(280f, 70f));
 
             // ---------- Загрузка и затемнение ----------
@@ -171,7 +172,7 @@ namespace LastStand.EditorTools.Gameplay
                 b.colors = cb;
                 Image icon = Img(slot.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(64f, 64f));
                 icon.transform.SetAsFirstSibling();
-                Txt(slot.transform, "Key", LastStand.Abilities.HeroAbilities.Hotkeys[i], titleFont, null, 15f, Theme.goldLight,
+                Txt(slot.transform, "Key", LastStand.Abilities.HeroAbilities.Hotkey(i), titleFont, null, 15f, Theme.goldLight,
                     TextAlignmentOptions.Center, new Vector2(0f, -54f), new Vector2(40f, 20f));
                 abilityButtons[i] = b;
             }

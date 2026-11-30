@@ -56,5 +56,7 @@ MonoBehaviour:
   - {fileID: 8300000, guid: fc12c6a92da17d64ca63d30f20b7c5f5, type: 3}
   uiClick:
   - {fileID: 8300000, guid: 78bc65c070d11e2429b31f3688b66dfe, type: 3}
+  goldGain:
+  - {fileID: 8300000, guid: 391b349942e8b464f87988100bc2ad91, type: 3}
   uiError:
   - {fileID: 8300000, guid: e506297282156674f9b614c4d5938e14, type: 3}

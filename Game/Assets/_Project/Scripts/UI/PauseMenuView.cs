@@ -68,7 +68,7 @@ namespace LastStand.UI
         {
             // Пока открыто меню, PlayerCommander не читает ввод — Esc обрабатываем здесь.
             Keyboard kb = Keyboard.current;
-            if (IsOpen && kb != null && kb.escapeKey.wasPressedThisFrame && Time.frameCount != openedFrame)
+            if (IsOpen && kb != null && kb.escapeKey.wasPressedThisFrame && Time.frameCount != openedFrame && !KeyBindings.BlocksInput)
                 Toggle();
         }
 

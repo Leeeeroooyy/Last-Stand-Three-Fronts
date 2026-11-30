@@ -103,10 +103,10 @@ namespace LastStand.CameraControl
             Vector2 move = Vector2.zero;
             if (keyboard != null)
             {
-                if (keyboard.leftArrowKey.isPressed) move.x -= 1f;
-                if (keyboard.rightArrowKey.isPressed) move.x += 1f;
-                if (keyboard.downArrowKey.isPressed) move.y -= 1f;
-                if (keyboard.upArrowKey.isPressed) move.y += 1f;
+                if (KeyBindings.Held(GameAction.CameraLeft)) move.x -= 1f;
+                if (KeyBindings.Held(GameAction.CameraRight)) move.x += 1f;
+                if (KeyBindings.Held(GameAction.CameraDown)) move.y -= 1f;
+                if (KeyBindings.Held(GameAction.CameraUp)) move.y += 1f;
             }
 
             if (mouse != null)
@@ -147,7 +147,7 @@ namespace LastStand.CameraControl
                 focus += Quaternion.Euler(0f, yaw, 0f) * new Vector3(move.x, 0f, move.y) * (panSpeed * GameSettings.CameraSpeed * distance * dt);
             }
 
-            if (followTarget != null && keyboard != null && keyboard.spaceKey.isPressed)
+            if (followTarget != null && keyboard != null && KeyBindings.Held(GameAction.CenterCamera))
             {
                 focus = followTarget.position;
                 hasDragGrab = false; // захват берём заново от нового положения камеры

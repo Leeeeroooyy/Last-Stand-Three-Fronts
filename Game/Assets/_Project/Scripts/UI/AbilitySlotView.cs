@@ -1,5 +1,6 @@
 using LastStand.Abilities;
 using LastStand.Controls;
+using LastStand.Core;
 using LastStand.Heroes;
 using TMPro;
 using UnityEngine;
@@ -31,13 +32,17 @@ namespace LastStand.UI
         private bool hovered;
         private float flash;
 
+        private void OnEnable() => GameSettings.Changed += RefreshHotkey;
+        private void OnDisable() => GameSettings.Changed -= RefreshHotkey;
+        private void RefreshHotkey() => hotkeyText.SetText(HeroAbilities.Hotkey(index));
+
         public void Bind(HeroAbilities heroAbilities, int slotIndex)
         {
             abilities = heroAbilities;
             progression = heroAbilities != null ? heroAbilities.GetComponent<HeroProgression>() : null;
             index = slotIndex;
             EnsureLearnBadge();
-            hotkeyText.SetText(HeroAbilities.Hotkeys[slotIndex]);
+            hotkeyText.SetText(HeroAbilities.Hotkey(slotIndex));
             AbilitySlot slot = abilities != null ? abilities[slotIndex] : null;
             icon.sprite = slot?.Definition != null ? slot.Definition.icon : null;
             icon.enabled = icon.sprite != null;
@@ -146,7 +151,7 @@ namespace LastStand.UI
             {
                 AbilitySlot slot = abilities[index];
                 if (slot.Definition != null)
-                    TooltipView.Show(slot.Definition, Mathf.Max(1, slot.Level), HeroAbilities.Hotkeys[index], (RectTransform)transform);
+                    TooltipView.Show(slot.Definition, Mathf.Max(1, slot.Level), HeroAbilities.Hotkey(index), (RectTransform)transform);
             }
         }
 

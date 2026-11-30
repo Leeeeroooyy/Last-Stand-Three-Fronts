@@ -133,36 +133,34 @@ namespace LastStand.Controls
 
         private void HandleHotkeys(Keyboard kb)
         {
-            // Esc сначала отменяет прицеливание, иначе открывает меню паузы.
+            // Esc: отменяет прицеливание, иначе закрывает открытое окно (магазин), иначе открывает меню паузы.
             if (kb.escapeKey.wasPressedThisFrame)
             {
                 if (mode != Mode.Normal)
                     CancelMode();
-                else
+                else if (!UiEscape.TryClose())
                 {
                     GamePause.RequestToggle();
                     return;
                 }
             }
 
-            // Ctrl + Q/W/E/R — изучить способность за очко умений.
+            // Ctrl + клавиша способности — изучить способность за очко умений.
             bool learn = kb.ctrlKey.isPressed;
-            if (kb.qKey.wasPressedThisFrame) AbilityKey(0, learn);
-            if (kb.wKey.wasPressedThisFrame) AbilityKey(1, learn);
-            if (kb.eKey.wasPressedThisFrame) AbilityKey(2, learn);
-            if (kb.rKey.wasPressedThisFrame) AbilityKey(3, learn);
+            for (int i = 0; i < HeroAbilities.SlotCount; i++)
+                if (KeyBindings.Pressed(GameAction.Ability1 + i)) AbilityKey(i, learn);
 
-            if (kb.aKey.wasPressedThisFrame && hero.IsAlive)
+            if (KeyBindings.Pressed(GameAction.AttackMove) && hero.IsAlive)
             {
                 mode = Mode.AttackMove;
                 pendingSlot = -1;
             }
-            if (kb.sKey.wasPressedThisFrame)
+            if (KeyBindings.Pressed(GameAction.Stop))
             {
                 CancelMode();
                 controller.IssueStop();
             }
-            if (kb.hKey.wasPressedThisFrame)
+            if (KeyBindings.Pressed(GameAction.Hold))
             {
                 CancelMode();
                 controller.IssueHold();

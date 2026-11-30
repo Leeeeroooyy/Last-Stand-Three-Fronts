@@ -33,6 +33,9 @@ namespace LastStand.EditorTools.Gameplay
             public Color Rim;
             public float Yaw = -22f;
             public Color? Eyes;
+            /// <summary>Свой материал героя (например, оттенок Cantor поверх общей модели), иначе общий M_KK_{Model}.</summary>
+            public string Material;
+            public Color Tint = Color.white;
         }
 
         private static readonly Color DawnRim = new Color(1f, 0.78f, 0.42f);
@@ -45,6 +48,13 @@ namespace LastStand.EditorTools.Gameplay
             new Spec { Key = "vesper", Model = "RogueHooded", Texture = "rogue_texture.png", Keep = new[] { "Knife", "Knife_Offhand" }, Side = Side.Dusk, Rim = DuskRim, Yaw = 24f },
             new Spec { Key = "bastion", Model = "Barbarian", Texture = "barbarian_texture.png", Keep = new[] { "1H_Axe", "Barbarian_Round_Shield" }, Side = Side.Dawn, Rim = DawnRim },
             new Spec { Key = "lyra", Model = "Mage", Texture = "mage_texture.png", Keep = new[] { "1H_Wand", "Spellbook_open" }, Side = Side.Dawn, Rim = new Color(1f, 0.9f, 0.6f), Yaw = 20f },
+            // Cantor — та же модель Barbarian, что у Bastion, но со своим оттенком (как в игре), зелёным контровым
+            // светом «хора» и другим ракурсом, чтобы портреты не путались.
+            new Spec
+            {
+                Key = "cantor", Model = "Barbarian", Texture = "barbarian_texture.png", Keep = new[] { "1H_Axe", "Barbarian_Round_Shield" },
+                Side = Side.Dawn, Rim = new Color(0.5f, 1f, 0.66f), Yaw = 24f, Material = "M_KK_Cantor", Tint = new Color(0.82f, 0.95f, 0.86f)
+            },
             new Spec
             {
                 Key = "morrow", Model = "Skeleton_Rogue", Texture = "skeleton_texture.png",
@@ -60,7 +70,12 @@ namespace LastStand.EditorTools.Gameplay
 
         public static string PathFor(string key) => $"{Dir}/portrait_{key}.png";
 
+        /// <summary>Вариант для панели героя в HUD: без своей рамки и виньетки — там уже есть рамка карточки.</summary>
+        public static string HudPathFor(string key) => $"{Dir}/portrait_hud_{key}.png";
+
         public static Sprite Load(string key) => AssetDatabase.LoadAssetAtPath<Sprite>(PathFor(key));
+
+        public static Sprite LoadHud(string key) => AssetDatabase.LoadAssetAtPath<Sprite>(HudPathFor(key));
 
         [MenuItem("Last Stand/Art/Render Hero Portraits", priority = 31)]
         public static void RenderMenu() => RenderAll(force: true);
@@ -70,7 +85,7 @@ namespace LastStand.EditorTools.Gameplay
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
-                if (Specs.Any(s => Load(s.Key) == null))
+                if (Specs.Any(s => Load(s.Key) == null || LoadHud(s.Key) == null))
                     Debug.LogWarning("[Last Stand] Портреты героев не нарисованы: нет видеокарты (запуск без графики).");
                 return;
             }
@@ -80,7 +95,7 @@ namespace LastStand.EditorTools.Gameplay
             MapAssetFactory.EnsureFolder(Dir);
             foreach (Spec spec in Specs)
             {
-                if (!force && Load(spec.Key) != null)
+                if (!force && Load(spec.Key) != null && LoadHud(spec.Key) != null)
                     continue;
                 if (AssetDatabase.LoadAssetAtPath<GameObject>($"{ThirdPartyArt.CharactersDir}/{spec.Model}.fbx") == null)
                 {
@@ -123,7 +138,8 @@ namespace LastStand.EditorTools.Gameplay
                     if (slot != null && weapon != null)
                         Object.Instantiate(weapon, slot, false);
                 }
-                Material body = ThirdPartyArt.TexturedMaterial($"M_KK_{spec.Model}", $"{ThirdPartyArt.CharactersDir}/{spec.Texture}", Color.white, 0.15f);
+                Material body = ThirdPartyArt.TexturedMaterial(spec.Material ?? $"M_KK_{spec.Model}",
+                    $"{ThirdPartyArt.CharactersDir}/{spec.Texture}", spec.Tint, 0.15f);
                 Material eyes = spec.Eyes.HasValue
                     ? ThirdPartyArt.TexturedMaterial($"M_KK_{spec.Model}_Eyes", null, spec.Eyes.Value, 0.5f, emission: spec.Eyes.Value * 3f)
                     : body;
@@ -192,6 +208,7 @@ namespace LastStand.EditorTools.Gameplay
                 tex.Apply();
                 RenderTexture.active = null;
                 cam.targetTexture = null;
+                File.WriteAllBytes(HudPathFor(spec.Key), tex.EncodeToPNG());
                 FrameOverlay(tex, spec);
                 File.WriteAllBytes(PathFor(spec.Key), tex.EncodeToPNG());
                 temp.Add(tex);
@@ -203,15 +220,24 @@ namespace LastStand.EditorTools.Gameplay
                     if (o != null) Object.DestroyImmediate(o);
             }
 
-            string path = PathFor(spec.Key);
+            foreach (string path in new[] { PathFor(spec.Key), HudPathFor(spec.Key) })
+                ImportSprite(path, 1024);
+            Debug.Log($"[Last Stand] Портрет: {PathFor(spec.Key)} (+ HUD)");
+        }
+
+        /// <summary>Импорт PNG как спрайта UI (портреты, иконки предметов).</summary>
+        public static void ImportSprite(string path, int maxSize)
+        {
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
             var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (imp.textureType == TextureImporterType.Sprite && imp.maxTextureSize == maxSize && !imp.mipmapEnabled)
+                return;
             imp.textureType = TextureImporterType.Sprite;
             imp.spriteImportMode = SpriteImportMode.Single;
+            imp.alphaIsTransparency = true;
             imp.mipmapEnabled = false;
-            imp.maxTextureSize = 1024;
+            imp.maxTextureSize = maxSize;
             imp.SaveAndReimport();
-            Debug.Log($"[Last Stand] Портрет: {path}");
         }
 
         // ---------- Фон и рамка ----------

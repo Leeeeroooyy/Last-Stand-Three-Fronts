@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using LastStand.Abilities;
 using LastStand.Audio;
 using LastStand.Controls;
 using LastStand.Core;
@@ -28,7 +29,6 @@ namespace LastStand.UI
 
         private static readonly Color PanelColor = new Color(0.055f, 0.07f, 0.11f, 0.9f);
         private static readonly Color SlotColor = new Color(0.1f, 0.12f, 0.18f, 0.95f);
-        private static readonly Color RowColor = new Color(0.1f, 0.12f, 0.18f, 0.9f);
         private static readonly Color RowHover = new Color(0.17f, 0.19f, 0.27f, 0.95f);
         private static readonly Color Dim = new Color(1f, 1f, 1f, 0.38f);
 
@@ -49,6 +49,8 @@ namespace LastStand.UI
         private TMP_Text xpText;
         private TMP_Text goldText;
         private readonly SlotWidget[] slotWidgets = new SlotWidget[HeroInventory.SlotCount];
+        private TMP_Text shopButtonLabel;
+        private TMP_Text shopHints;
 
         // Подсказка
         private RectTransform tooltip;
@@ -60,8 +62,27 @@ namespace LastStand.UI
         // Магазин
         private RectTransform shop;
         private TMP_Text shopStatus;
+        private Image shopStatusBack;
         private TMP_Text shopGold;
-        private readonly List<ShopRow> shopRows = new List<ShopRow>();
+        private readonly List<ShopTile> shopTiles = new List<ShopTile>();
+        private readonly List<(Button button, TMP_Text label, ShopFilter filter)> shopTabs =
+            new List<(Button, TMP_Text, ShopFilter)>();
+        private ShopFilter shopFilter = ShopFilter.All;
+        private ItemData selectedItem;
+        private ItemData hoveredItem;
+        private float lastClickTime;
+        private ItemData lastClickItem;
+
+        // Карточка предмета в магазине
+        private Image detailIcon;
+        private TMP_Text detailIconText;
+        private TMP_Text detailName;
+        private TMP_Text detailTag;
+        private TMP_Text detailCost;
+        private TMP_Text detailBody;
+        private TMP_Text detailReason;
+        private Button buyButton;
+        private TMP_Text buyLabel;
 
         // Всплывающие надписи
         private readonly List<Popup> popups = new List<Popup>();
@@ -151,7 +172,7 @@ namespace LastStand.UI
             goldText = Label(purse, "Gold", "0", 28f, gold, titleFont, TextAlignmentOptions.Left);
             PlaceTop(goldText.rectTransform, 12f, 78f, 150f, 30f);
 
-            Button shopButton = MakeButton(purse, "ShopButton", "SHOP   B", out _);
+            Button shopButton = MakeButton(purse, "ShopButton", $"SHOP   {KeyBindings.Short(GameAction.Shop)}", out shopButtonLabel);
             PlaceTop((RectTransform)shopButton.transform, PurseWidth - 12f - 124f, 72f, 124f, 34f);
             shopButton.onClick.AddListener(ToggleShop);
 
@@ -165,7 +186,8 @@ namespace LastStand.UI
                 widget.View = this;
                 widget.Index = i;
                 widget.Background = s.GetComponent<Image>();
-                widget.Hotkey = Label(s, "Key", (i + 1).ToString(), 11f, muted, bodyFont, TextAlignmentOptions.TopLeft);
+                widget.Icon = Icon(s, "Icon", 38f);
+                widget.Hotkey = Label(s, "Key", KeyBindings.Short(GameAction.Item1 + i), 11f, muted, bodyFont, TextAlignmentOptions.TopLeft);
                 PlaceInset(widget.Hotkey.rectTransform, 5f, 3f);
                 widget.Name = Label(s, "Name", "", 14f, cream, titleFont, TextAlignmentOptions.Center);
                 PlaceInset(widget.Name.rectTransform, 4f, 4f);
@@ -230,62 +252,178 @@ namespace LastStand.UI
 
         // ---------------- Магазин ----------------
 
+        // Раздел магазина: предмет может попасть в несколько (например, броня и здоровье — «Защита»).
+        private enum ShopFilter { All, Consumables, Attack, Defense, Magic, Speed }
+
+        private static readonly (ShopFilter filter, string caption)[] ShopTabNames =
+        {
+            (ShopFilter.All, "ALL"), (ShopFilter.Consumables, "POTIONS"), (ShopFilter.Attack, "ATTACK"),
+            (ShopFilter.Defense, "DEFENSE"), (ShopFilter.Magic, "MAGIC"), (ShopFilter.Speed, "SPEED")
+        };
+
+        private const float ShopWidth = 780f;
+        private const float ShopHeight = 640f;
+        private const float GridLeft = 14f, GridTop = 140f, TileW = 106f, TileH = 104f, TileGap = 8f;
+        private const int GridColumns = 4;
+        private const float DetailLeft = GridLeft + GridColumns * TileW + (GridColumns - 1) * TileGap + 16f;
+
+        private static bool InFilter(ItemData item, ShopFilter filter)
+        {
+            UnitStatBonus s = item.stats;
+            return filter switch
+            {
+                ShopFilter.Consumables => item.IsConsumable,
+                ShopFilter.Attack => s.damage > 0f || s.attackSpeed > 0f || s.damagePercent > 0f,
+                ShopFilter.Defense => s.maxHealth > 0f || s.armor > 0f || s.magicResist > 0f || s.healthRegen > 0f,
+                ShopFilter.Magic => s.maxMana > 0f || s.manaRegen > 0f,
+                ShopFilter.Speed => s.moveSpeedPercent > 0f,
+                _ => true
+            };
+        }
+
+        private static string CategoryTag(ItemData item) => item.category switch
+        {
+            ItemCategory.Consumable => "CONSUMABLE",
+            ItemCategory.Upgrade => "ADVANCED",
+            _ => "BASIC"
+        };
+
+        /// <summary>
+        /// Окно магазина: статус (у лавки или нет), разделы, сетка предметов с иконками и ценой,
+        /// справа — карточка выбранного предмета с характеристиками и кнопкой покупки с понятной причиной отказа.
+        /// ЛКМ — выбрать, ПКМ или двойной клик — купить сразу.
+        /// </summary>
         private void BuildShop()
         {
             List<ItemData> items = settings.shopItems ?? new List<ItemData>();
-            const float rowH = 38f, header = 86f, width = 440f;
-            float height = header + items.Count * (rowH + 4f) + 14f;
 
             shop = Panel("Shop", root, PanelColor, true);
-            Place(shop, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Margin, Margin + PurseHeight + 8f), new Vector2(width, height));
+            Place(shop, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Margin, Margin + PurseHeight + 8f),
+                new Vector2(ShopWidth, ShopHeight));
 
-            TMP_Text title = Label(shop, "Title", "SHOP", 28f, gold, titleFont, TextAlignmentOptions.Left);
-            PlaceTop(title.rectTransform, 16f, 10f, 200f, 34f);
-            shopGold = Label(shop, "Gold", "", 18f, gold, titleFont, TextAlignmentOptions.Right);
-            PlaceTop(shopGold.rectTransform, width - 16f - 46f - 140f, 16f, 140f, 26f);
-
+            // Шапка
+            TMP_Text title = Label(shop, "Title", "SHOP", 30f, goldLight, titleFont, TextAlignmentOptions.Left);
+            PlaceTop(title.rectTransform, 16f, 10f, 200f, 36f);
+            TMP_Text goldCaption = Label(shop, "GoldCaption", "GOLD", 12f, muted, bodyFont, TextAlignmentOptions.Right);
+            PlaceTop(goldCaption.rectTransform, ShopWidth - 16f - 44f - 190f, 12f, 70f, 16f);
+            shopGold = Label(shop, "Gold", "0", 26f, gold, titleFont, TextAlignmentOptions.Right);
+            PlaceTop(shopGold.rectTransform, ShopWidth - 16f - 44f - 120f, 8f, 110f, 32f);
             Button close = MakeButton(shop, "Close", "X", out _);
-            PlaceTop((RectTransform)close.transform, width - 16f - 36f, 12f, 36f, 32f);
+            PlaceTop((RectTransform)close.transform, ShopWidth - 16f - 36f, 10f, 36f, 32f);
             close.onClick.AddListener(() => SetShopOpen(false));
 
-            shopStatus = Label(shop, "Status", "", 13f, muted, bodyFont, TextAlignmentOptions.Left);
-            PlaceTop(shopStatus.rectTransform, 16f, 52f, width - 32f, 22f);
+            // Статус: можно ли сейчас покупать
+            RectTransform status = Panel("Status", shop, new Color(0.2f, 0.4f, 0.24f, 0.6f), false);
+            PlaceTop(status, 14f, 54f, ShopWidth - 28f, 30f);
+            shopStatusBack = status.GetComponent<Image>();
+            shopStatus = Label(status, "Text", "", 14f, cream, bodyFont, TextAlignmentOptions.Left);
+            PlaceInset(shopStatus.rectTransform, 12f, 2f);
 
+            // Разделы
+            float tabW = (DetailLeft - GridLeft - 16f - (ShopTabNames.Length - 1) * 6f) / ShopTabNames.Length;
+            for (int i = 0; i < ShopTabNames.Length; i++)
+            {
+                var (filter, caption) = ShopTabNames[i];
+                Button tab = MakeButton(shop, "Tab " + caption, caption, out TMP_Text tabLabel);
+                tabLabel.fontSize = 13f;
+                PlaceTop((RectTransform)tab.transform, GridLeft + i * (tabW + 6f), 94f, tabW, 32f);
+                tab.onClick.AddListener(() =>
+                {
+                    shopFilter = filter;
+                    GameAudio.PlayUi(error: false);
+                    LayoutShopGrid();
+                    dirty = true;
+                });
+                shopTabs.Add((tab, tabLabel, filter));
+            }
+
+            // Плитки предметов
             for (int i = 0; i < items.Count; i++)
             {
                 ItemData item = items[i];
                 if (item == null) continue;
-                RectTransform r = Panel($"Item_{item.id}", shop, RowColor, false);
-                PlaceTop(r, 12f, header + i * (rowH + 4f), width - 24f, rowH);
-
-                var row = r.gameObject.AddComponent<ShopRow>();
-                row.View = this;
-                row.Item = item;
-                row.Background = r.GetComponent<Image>();
-                row.Name = Label(r, "Name", item.displayName, 15f, cream, titleFont, TextAlignmentOptions.TopLeft);
-                PlaceTop(row.Name.rectTransform, 10f, 3f, 300f, 20f);
-                row.Stats = Label(r, "Stats", ShortStats(item), 11.5f, muted, bodyFont, TextAlignmentOptions.TopLeft);
-                PlaceTop(row.Stats.rectTransform, 10f, 20f, 320f, 16f);
-                row.Cost = Label(r, "Cost", item.cost.ToString(), 17f, gold, titleFont, TextAlignmentOptions.Right);
-                PlaceTop(row.Cost.rectTransform, width - 24f - 10f - 80f, 8f, 80f, 22f);
-                shopRows.Add(row);
+                RectTransform t = Panel($"Item_{item.id}", shop, SlotColor, true);
+                var tile = t.gameObject.AddComponent<ShopTile>();
+                tile.View = this;
+                tile.Item = item;
+                tile.Background = t.GetComponent<Image>();
+                tile.Border = t.GetComponent<Outline>();
+                tile.Icon = Icon(t, "Icon", 52f, 6f);
+                tile.Icon.sprite = item.icon;
+                tile.Icon.enabled = item.icon != null;
+                tile.Fallback = Label(t, "Short", item.icon == null ? item.shortName : "", 15f, cream, titleFont, TextAlignmentOptions.Center);
+                PlaceTop(tile.Fallback.rectTransform, 4f, 26f, TileW - 8f, 24f);
+                tile.Name = Label(t, "Name", item.displayName, 11.5f, cream, bodyFont, TextAlignmentOptions.Center);
+                PlaceTop(tile.Name.rectTransform, 4f, 62f, TileW - 8f, 18f);
+                tile.Cost = Label(t, "Cost", item.cost.ToString(), 15f, gold, titleFont, TextAlignmentOptions.Center);
+                PlaceTop(tile.Cost.rectTransform, 4f, 80f, TileW - 8f, 20f);
+                tile.Owned = Label(t, "Owned", "", 12f, goldLight, bodyFont, TextAlignmentOptions.TopRight);
+                PlaceInset(tile.Owned.rectTransform, 6f, 4f);
+                shopTiles.Add(tile);
             }
+
+            BuildShopDetails();
+
+            shopHints = Label(shop, "Hints", ShopHintsText(), 12f, muted, bodyFont, TextAlignmentOptions.Center);
+            PlaceTop(shopHints.rectTransform, 14f, ShopHeight - 32f, ShopWidth - 28f, 20f);
+
+            LayoutShopGrid();
         }
 
-        private static string ShortStats(ItemData item)
+        private void BuildShopDetails()
         {
-            var sb = new StringBuilder();
-            item.stats.Describe(sb);
-            if (item.restoreHealth > 0f || item.restoreMana > 0f)
+            float w = ShopWidth - DetailLeft - 14f;
+            RectTransform d = Panel("Details", shop, new Color(0.08f, 0.095f, 0.14f, 0.95f), true);
+            PlaceTop(d, DetailLeft, GridTop, w, ShopHeight - GridTop - 44f);
+            float h = ShopHeight - GridTop - 44f;
+
+            RectTransform iconBack = Panel("IconBack", d, SlotColor, true);
+            PlaceTop(iconBack, 14f, 14f, 76f, 76f);
+            detailIcon = Icon(iconBack, "Icon", 60f);
+            detailIconText = Label(iconBack, "Short", "", 15f, cream, titleFont, TextAlignmentOptions.Center);
+            PlaceInset(detailIconText.rectTransform, 2f, 2f);
+
+            detailName = Label(d, "Name", "", 20f, goldLight, titleFont, TextAlignmentOptions.TopLeft);
+            detailName.textWrappingMode = TextWrappingModes.Normal;
+            PlaceTop(detailName.rectTransform, 100f, 14f, w - 112f, 48f);
+            detailTag = Label(d, "Tag", "", 11f, muted, bodyFont, TextAlignmentOptions.TopLeft);
+            PlaceTop(detailTag.rectTransform, 100f, 62f, w - 112f, 16f);
+            detailCost = Label(d, "Cost", "", 18f, gold, titleFont, TextAlignmentOptions.TopLeft);
+            PlaceTop(detailCost.rectTransform, 100f, 76f, w - 112f, 22f);
+
+            detailBody = Label(d, "Body", "", 14f, cream, bodyFont, TextAlignmentOptions.TopLeft);
+            detailBody.textWrappingMode = TextWrappingModes.Normal;
+            detailBody.lineSpacing = 6f;
+            PlaceTop(detailBody.rectTransform, 14f, 108f, w - 28f, h - 108f - 100f);
+
+            detailReason = Label(d, "Reason", "", 13f, new Color(1f, 0.62f, 0.5f), bodyFont, TextAlignmentOptions.Center);
+            detailReason.textWrappingMode = TextWrappingModes.Normal;
+            PlaceTop(detailReason.rectTransform, 14f, h - 96f, w - 28f, 34f);
+
+            buyButton = MakeButton(d, "Buy", "BUY", out buyLabel);
+            buyLabel.fontSize = 19f;
+            PlaceTop((RectTransform)buyButton.transform, 14f, h - 58f, w - 28f, 46f);
+            buyButton.onClick.AddListener(() =>
             {
-                if (sb.Length > 0) sb.Append('\n');
-                if (item.restoreHealth > 0f) sb.Append($"Restores {item.restoreHealth:0} HP");
-                if (item.restoreHealth > 0f && item.restoreMana > 0f) sb.Append(", ");
-                else if (item.restoreMana > 0f) sb.Append("Restores ");
-                if (item.restoreMana > 0f) sb.Append($"{item.restoreMana:0} mana");
-                if (item.restoreDuration > 0f) sb.Append($" over {item.restoreDuration:0} s");
+                if (selectedItem != null) Buy(selectedItem);
+            });
+        }
+
+        /// <summary>Расставить плитки текущего раздела по сетке; остальные скрыть.</summary>
+        private void LayoutShopGrid()
+        {
+            int index = 0;
+            foreach (ShopTile tile in shopTiles)
+            {
+                bool show = InFilter(tile.Item, shopFilter);
+                tile.gameObject.SetActive(show);
+                if (!show) continue;
+                int col = index % GridColumns, row = index / GridColumns;
+                PlaceTop((RectTransform)tile.transform, GridLeft + col * (TileW + TileGap), GridTop + row * (TileH + TileGap), TileW, TileH);
+                index++;
             }
-            return sb.Replace('\n', ',').Replace(",", ",  ").ToString();
+            if (selectedItem == null || !InFilter(selectedItem, shopFilter))
+                selectedItem = shopTiles.Find(t => t.gameObject.activeSelf)?.Item;
         }
 
         public bool ShopOpen => shop != null && shop.gameObject.activeSelf;
@@ -296,8 +434,16 @@ namespace LastStand.UI
         {
             if (shop == null || ShopOpen == open) return;
             shop.gameObject.SetActive(open);
+            hoveredItem = null;
             GameAudio.PlayUi(error: false);
             dirty = true;
+        }
+
+        private bool CloseShopOnEscape()
+        {
+            if (!ShopOpen) return false;
+            SetShopOpen(false);
+            return true;
         }
 
         private void Buy(ItemData item)
@@ -307,12 +453,91 @@ namespace LastStand.UI
                 GameAudio.PlayUi(error: false);
         }
 
+        private void SelectItem(ItemData item)
+        {
+            // Двойной клик по той же плитке — покупка.
+            if (item == lastClickItem && Time.unscaledTime - lastClickTime < 0.35f)
+            {
+                Buy(item);
+                lastClickItem = null;
+            }
+            else
+            {
+                lastClickItem = item;
+                lastClickTime = Time.unscaledTime;
+                GameAudio.PlayUi(error: false);
+            }
+            selectedItem = item;
+            dirty = true;
+        }
+
+        private void HoverItem(ItemData item)
+        {
+            hoveredItem = item;
+            dirty = true;
+        }
+
+        /// <summary>Причина, по которой предмет нельзя купить, понятным языком (null — можно).</summary>
+        private string BuyBlocker(ItemData item, out string buttonText)
+        {
+            if (inventory == null || progression == null)
+            {
+                buttonText = "BUY";
+                return "No hero";
+            }
+            if (progression.Gold < item.cost)
+            {
+                buttonText = $"NEED {item.cost - progression.Gold} MORE GOLD";
+                return "Earn gold by last-hitting creeps and destroying towers.";
+            }
+            if (!inventory.InShopRange)
+            {
+                buttonText = "GO TO THE SHOP";
+                return "Return to your base shop or fountain to buy.";
+            }
+            if (!inventory.HasFreeSlot(item))
+            {
+                buttonText = "INVENTORY FULL";
+                return "Sell an item (right-click its slot) to make room.";
+            }
+            buttonText = $"BUY  ·  {item.cost}";
+            return null;
+        }
+
         // ---------------- Ввод и обновление ----------------
 
         private void OnDestroy() => Bind(null);
 
-        private void OnEnable() => HeroInventory.Message += OnInventoryMessage;
-        private void OnDisable() => HeroInventory.Message -= OnInventoryMessage;
+        private void OnEnable()
+        {
+            HeroInventory.Message += OnInventoryMessage;
+            UiEscape.Register(CloseShopOnEscape);
+            GameSettings.Changed += RefreshHotkeys;
+            RefreshHotkeys();
+        }
+
+        private void OnDisable()
+        {
+            HeroInventory.Message -= OnInventoryMessage;
+            UiEscape.Unregister(CloseShopOnEscape);
+            GameSettings.Changed -= RefreshHotkeys;
+        }
+
+        private static string ShopHintsText() =>
+            $"<color=#E9C582>{KeyBindings.Label(GameAction.Shop)}</color> open / close   ·   <color=#E9C582>Right-click</color> or double-click an item to buy   ·   " +
+            "<color=#E9C582>Right-click</color> an inventory slot to sell";
+
+        /// <summary>Подписи клавиш магазина и предметов — после переназначения в настройках.</summary>
+        private void RefreshHotkeys()
+        {
+            if (shopButtonLabel != null)
+                shopButtonLabel.SetText($"SHOP   {KeyBindings.Short(GameAction.Shop)}");
+            if (shopHints != null)
+                shopHints.SetText(ShopHintsText());
+            for (int i = 0; i < slotWidgets.Length; i++)
+                if (slotWidgets[i] != null && slotWidgets[i].Hotkey != null)
+                    slotWidgets[i].Hotkey.SetText(KeyBindings.Short(GameAction.Item1 + i));
+        }
 
         private void OnInventoryMessage(HeroInventory source, string message)
         {
@@ -418,17 +643,13 @@ namespace LastStand.UI
             if (kb.ctrlKey.isPressed)
                 return;
 
-            if (kb.bKey.wasPressedThisFrame)
+            if (KeyBindings.Pressed(GameAction.Shop))
                 ToggleShop();
 
             if (inventory == null)
                 return;
-            if (kb.digit1Key.wasPressedThisFrame) UseSlot(0);
-            if (kb.digit2Key.wasPressedThisFrame) UseSlot(1);
-            if (kb.digit3Key.wasPressedThisFrame) UseSlot(2);
-            if (kb.digit4Key.wasPressedThisFrame) UseSlot(3);
-            if (kb.digit5Key.wasPressedThisFrame) UseSlot(4);
-            if (kb.digit6Key.wasPressedThisFrame) UseSlot(5);
+            for (int i = 0; i < HeroInventory.SlotCount; i++)
+                if (KeyBindings.Pressed(GameAction.Item1 + i)) UseSlot(i);
         }
 
         private void UseSlot(int index)
@@ -443,6 +664,9 @@ namespace LastStand.UI
                 GameAudio.PlayUi(error: false);
         }
 
+        private static string AbilityKeys() =>
+            $"{HeroAbilities.Hotkey(0)}/{HeroAbilities.Hotkey(1)}/{HeroAbilities.Hotkey(2)}/{HeroAbilities.Hotkey(3)}";
+
         private void Refresh()
         {
             if (progression == null)
@@ -450,7 +674,7 @@ namespace LastStand.UI
 
             levelText.SetText("LEVEL {0:0}", progression.Level);
             skillText.SetText(progression.SkillPoints > 0
-                ? $"+{progression.SkillPoints} SKILL POINT{(progression.SkillPoints > 1 ? "S" : "")}  ·  CTRL+Q/W/E/R"
+                ? $"+{progression.SkillPoints} SKILL POINT{(progression.SkillPoints > 1 ? "S" : "")}  ·  CTRL+{AbilityKeys()}"
                 : string.Empty);
             if (progression.SkillPoints == 0) skillText.color = gold;
 
@@ -464,27 +688,112 @@ namespace LastStand.UI
                 InventorySlot slot = inventory != null ? inventory[i] : null;
                 SlotWidget w = slotWidgets[i];
                 bool empty = slot == null || slot.IsEmpty;
-                w.Name.SetText(empty ? string.Empty : slot.Item.shortName);
+                bool hasIcon = !empty && slot.Item.icon != null;
+                w.Icon.sprite = hasIcon ? slot.Item.icon : null;
+                w.Icon.enabled = hasIcon;
+                w.Name.SetText(empty || hasIcon ? string.Empty : slot.Item.shortName);
                 w.Charges.SetText(!empty && slot.Item.IsConsumable && slot.Charges > 1 ? slot.Charges.ToString() : string.Empty);
                 w.Background.color = empty ? SlotColor : new Color(0.15f, 0.16f, 0.22f, 0.98f);
             }
             if (tooltipSlot >= 0) RefreshTooltip();
 
             if (ShopOpen)
+                RefreshShop();
+        }
+
+        private static readonly Color CantAfford = new Color(0.9f, 0.42f, 0.36f);
+
+        private void RefreshShop()
+        {
+            bool inRange = inventory != null && inventory.InShopRange;
+            shopGold.SetText("{0:0}", progression.Gold);
+            shopStatus.SetText(inRange
+                ? "AT THE SHOP  ·  select an item, then buy it"
+                : "AWAY FROM THE SHOP  ·  you can browse, but buying works only at your base shop or fountain");
+            shopStatusBack.color = inRange ? new Color(0.2f, 0.42f, 0.25f, 0.6f) : new Color(0.5f, 0.24f, 0.18f, 0.6f);
+
+            foreach (var (button, label, filter) in shopTabs)
             {
-                bool inRange = inventory != null && inventory.InShopRange;
-                shopGold.SetText("{0:0} GOLD", progression.Gold);
-                shopStatus.SetText(inRange ? "Click an item to buy it." : "Go to your shop or fountain to buy.");
-                shopStatus.color = inRange ? muted : new Color(1f, 0.62f, 0.5f);
-                for (int i = 0; i < shopRows.Count; i++)
-                {
-                    ShopRow row = shopRows[i];
-                    bool affordable = progression.Gold >= row.Item.cost;
-                    bool canBuy = inRange && affordable && inventory.HasFreeSlot(row.Item);
-                    row.Name.color = canBuy ? cream : cream * Dim;
-                    row.Cost.color = affordable ? gold : new Color(0.85f, 0.4f, 0.35f);
-                }
+                bool active = filter == shopFilter;
+                label.color = active ? goldLight : muted;
+                button.GetComponent<Image>().color = active ? new Color(0.3f, 0.25f, 0.14f, 0.98f) : new Color(0.16f, 0.14f, 0.1f, 0.95f);
             }
+
+            foreach (ShopTile tile in shopTiles)
+            {
+                ItemData item = tile.Item;
+                bool affordable = progression.Gold >= item.cost;
+                bool selected = item == selectedItem;
+                int owned = OwnedCount(item);
+                tile.Icon.color = affordable ? Color.white : new Color(1f, 1f, 1f, 0.35f);
+                tile.Fallback.color = affordable ? cream : cream * Dim;
+                tile.Name.color = affordable ? cream : cream * Dim;
+                tile.Cost.color = affordable ? gold : CantAfford;
+                tile.Owned.SetText(owned > 0 ? $"x{owned}" : string.Empty);
+                tile.Background.color = selected ? new Color(0.24f, 0.22f, 0.16f, 0.98f)
+                    : item == hoveredItem ? RowHover : SlotColor;
+                Color border = selected ? goldLight : goldDim;
+                border.a = selected ? 1f : 0.75f;
+                tile.Border.effectColor = border;
+                tile.Border.effectDistance = selected ? new Vector2(2f, -2f) : new Vector2(1f, -1f);
+            }
+
+            // Карточка: предмет под курсором, иначе выбранный.
+            ItemData shown = hoveredItem ?? selectedItem;
+            if (shown == null)
+                return;
+            detailIcon.sprite = shown.icon;
+            detailIcon.enabled = shown.icon != null;
+            detailIconText.SetText(shown.icon == null ? shown.shortName : string.Empty);
+            detailName.SetText(shown.displayName);
+            detailTag.SetText(CategoryTag(shown));
+            detailCost.SetText($"{shown.cost} GOLD");
+            detailCost.color = progression.Gold >= shown.cost ? gold : CantAfford;
+            detailBody.SetText(DescribeItem(shown));
+
+            ItemData target = selectedItem ?? shown;
+            string reason = BuyBlocker(target, out string buttonText);
+            buyLabel.SetText(target == shown ? buttonText : $"{buttonText}  ({target.shortName})");
+            buyButton.interactable = reason == null;
+            detailReason.SetText(reason ?? string.Empty);
+        }
+
+        /// <summary>Сколько таких предметов у героя (расходники — по зарядам).</summary>
+        private int OwnedCount(ItemData item)
+        {
+            if (inventory == null) return 0;
+            int count = 0;
+            for (int i = 0; i < HeroInventory.SlotCount; i++)
+            {
+                InventorySlot slot = inventory[i];
+                if (slot != null && !slot.IsEmpty && slot.Item.id == item.id)
+                    count += item.IsConsumable ? Mathf.Max(1, slot.Charges) : 1;
+            }
+            return count;
+        }
+
+        /// <summary>Описание для карточки: каждая прибавка с новой строки, эффект использования, описание.</summary>
+        private string DescribeItem(ItemData item)
+        {
+            var sb = new StringBuilder();
+            var stats = new StringBuilder();
+            item.stats.Describe(stats);
+            foreach (string line in stats.ToString().Split('\n'))
+                if (!string.IsNullOrWhiteSpace(line))
+                    sb.Append("<color=#9FE39A>").Append(line.Trim()).Append("</color>\n");
+            if (item.restoreHealth > 0f || item.restoreMana > 0f)
+            {
+                sb.Append("<color=#E9C582>Use:</color> restores ");
+                if (item.restoreHealth > 0f) sb.Append($"{item.restoreHealth:0} health");
+                if (item.restoreHealth > 0f && item.restoreMana > 0f) sb.Append(" and ");
+                if (item.restoreMana > 0f) sb.Append($"{item.restoreMana:0} mana");
+                if (item.restoreDuration > 0f) sb.Append($" over {item.restoreDuration:0.#} s");
+                sb.Append('\n');
+                if (item.chargesPerPurchase > 1) sb.Append($"{item.chargesPerPurchase} charges per purchase\n");
+            }
+            if (!string.IsNullOrEmpty(item.description))
+                sb.Append("\n<i><color=#A8B5C7>").Append(item.description).Append("</color></i>");
+            return sb.ToString();
         }
 
         // ---------------- Всплывающие надписи ----------------
@@ -564,6 +873,7 @@ namespace LastStand.UI
             public EconomyHudView View;
             public int Index;
             public Image Background;
+            public Image Icon;
             public TMP_Text Hotkey;
             public TMP_Text Name;
             public TMP_Text Charges;
@@ -578,22 +888,31 @@ namespace LastStand.UI
             public void OnPointerExit(PointerEventData e) => View.HideTooltip();
         }
 
-        private sealed class ShopRow : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
+        /// <summary>Плитка предмета: ЛКМ — выбрать (двойной клик — купить), ПКМ — купить сразу, наведение — карточка.</summary>
+        private sealed class ShopTile : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
         {
             public EconomyHudView View;
             public ItemData Item;
             public Image Background;
+            public Outline Border;
+            public Image Icon;
+            public TMP_Text Fallback;
             public TMP_Text Name;
-            public TMP_Text Stats;
             public TMP_Text Cost;
+            public TMP_Text Owned;
 
             public void OnPointerClick(PointerEventData e)
             {
-                if (e.button == PointerEventData.InputButton.Left) View.Buy(Item);
+                if (e.button == PointerEventData.InputButton.Left) View.SelectItem(Item);
+                else if (e.button == PointerEventData.InputButton.Right) View.Buy(Item);
             }
 
-            public void OnPointerEnter(PointerEventData e) => Background.color = RowHover;
-            public void OnPointerExit(PointerEventData e) => Background.color = RowColor;
+            public void OnPointerEnter(PointerEventData e) => View.HoverItem(Item);
+
+            public void OnPointerExit(PointerEventData e)
+            {
+                if (View.hoveredItem == Item) View.HoverItem(null);
+            }
         }
 
         // ---------------- Построение UI ----------------
@@ -646,6 +965,31 @@ namespace LastStand.UI
                 o.effectDistance = new Vector2(1f, -1f);
             }
             return rt;
+        }
+
+        /// <summary>Иконка по центру родителя (top — отступ сверху; без него — по центру).</summary>
+        private static Image Icon(Transform parent, string name, float size, float top = -1f)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            if (top >= 0f)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0f, -top);
+            }
+            else
+            {
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+            }
+            rt.sizeDelta = new Vector2(size, size);
+            var image = go.GetComponent<Image>();
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            image.enabled = false;
+            return image;
         }
 
         private TMP_Text Label(Transform parent, string name, string text, float size, Color color, TMP_FontAsset font,
