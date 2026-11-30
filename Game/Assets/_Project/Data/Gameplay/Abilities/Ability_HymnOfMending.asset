@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9450d791c30c76c46a8b06c02eeae0c6, type: 3}
+  m_Name: Ability_HymnOfMending
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.TargetBuffAbility
+  displayName: Hymn of Mending
+  description: Sings a healing hymn over an allied hero, an allied creep or himself, greatly increasing health regeneration. Switches Cantor to Defense stance (B).
+  icon: {fileID: 21300000, guid: 48671c192407b9e4abc5e34c7ea88320, type: 3}
+  element: 0
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 1
+  targetTeam: 1
+  castPoint: 0.2
+  castAnimation: 
+  manaCost:
+  - 70
+  - 80
+  - 90
+  - 100
+  cooldown:
+  - 12
+  castRange:
+  - 7
+  areaRadius:
+  - 0
+  lineWidth: 0
+  buffId: hymn_of_mending
+  duration:
+  - 6
+  healthRegenBonus:
+  - 6
+  - 10
+  - 14
+  - 18
+  auraVfx: {fileID: 7580434382589165976, guid: 67bb94b61747574459148e931fcd0199, type: 3}
+  castVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

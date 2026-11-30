@@ -4,7 +4,8 @@ using UnityEngine;
 namespace LastStand.EditorTools.MapGeneration
 {
     /// <summary>
-    /// Геометрия карты «Three Fronts»: квадрат, три линии, река по диагонали, две базы по углам.
+    /// Геометрия карты «Three Fronts»: квадрат, три линии, река по диагонали, две базы по углам,
+    /// лес с тропами, полянами лагерей нейтралов и холмами.
     /// Всё задано в плоскости XZ (Vector2.x = X, Vector2.y = Z) и центрально-симметрично:
     /// половина Dusk = зеркало половины Dawn относительно центра (x, z) → (−x, −z).
     /// </summary>
@@ -55,6 +56,77 @@ namespace LastStand.EditorTools.MapGeneration
         public static readonly Vector2[] Chests = BuildChests();
         public static readonly Vector2[][] Corridors = BuildCorridors();
 
+        // ---------- Холмы в лесу (центр, радиус, высота; задаётся одна четверть, остальное зеркалится) ----------
+
+        private static readonly (Vector2 pos, float radius, float height)[] MoundsQuarter =
+        {
+            (new Vector2(-2, -24), 7.5f, 2.8f),  // между мид-линией и тропой к святыне
+            (new Vector2(-30, -50), 6f, 2.2f),   // у базы, между нижней линией и тропой к сундуку
+            (new Vector2(5, -52), 6f, 2.2f)      // у нижней линии, между двумя лагерями
+        };
+
+        public static readonly (Vector2 pos, float radius, float height)[] Mounds = BuildMounds();
+
+        // ---------- Лагеря нейтралов: поляны и тропинки к ним (задаёт генератор перед построением террейна) ----------
+
+        public const float CampGladeRadius = 6.5f;
+
+        private static Vector2[] camps = new Vector2[0];
+        private static Vector2[][] campPaths = new Vector2[0][];
+
+        public static IReadOnlyList<Vector2> Camps => camps;
+        public static IReadOnlyList<Vector2[]> CampPaths => campPaths;
+
+        /// <summary>
+        /// Запоминает центры лагерей и прокладывает от каждого тропинку к ближайшей точке троп леса.
+        /// Вызывать до построения террейна и леса.
+        /// </summary>
+        public static void SetCamps(IReadOnlyList<Vector2> positions)
+        {
+            var list = new List<Vector2>();
+            var paths = new List<Vector2[]>();
+            if (positions != null)
+            {
+                foreach (Vector2 c in positions)
+                {
+                    list.Add(c);
+                    Vector2 entrance = NearestCorridorPoint(c, out float dist);
+                    if (dist > 0.5f)
+                        paths.Add(new[] { c, entrance });
+                }
+            }
+            camps = list.ToArray();
+            campPaths = paths.ToArray();
+        }
+
+        public static float CampDistance(Vector2 p)
+        {
+            float d = float.MaxValue;
+            for (int i = 0; i < camps.Length; i++)
+                d = Mathf.Min(d, Vector2.Distance(p, camps[i]));
+            return d;
+        }
+
+        private static Vector2 NearestCorridorPoint(Vector2 p, out float dist)
+        {
+            dist = float.MaxValue;
+            Vector2 best = p;
+            foreach (Vector2[] line in Corridors)
+            {
+                for (int i = 0; i < line.Length - 1; i++)
+                {
+                    Vector2 q = ClosestOnSegment(p, line[i], line[i + 1]);
+                    float d = Vector2.Distance(p, q);
+                    if (d < dist)
+                    {
+                        dist = d;
+                        best = q;
+                    }
+                }
+            }
+            return best;
+        }
+
         // ---------- Зеркала ----------
 
         public static Vector2 MirrorDiag(Vector2 p) => new Vector2(p.y, p.x);
@@ -76,6 +148,15 @@ namespace LastStand.EditorTools.MapGeneration
             foreach (var c in ChestsQuarter) list.AddRange(FourWay(c));
             list.Add(new Vector2(-30, 30)); // сундуки в реке
             list.Add(new Vector2(30, -30));
+            return list.ToArray();
+        }
+
+        private static (Vector2 pos, float radius, float height)[] BuildMounds()
+        {
+            var list = new List<(Vector2 pos, float radius, float height)>();
+            foreach (var m in MoundsQuarter)
+                foreach (Vector2 p in FourWay(m.pos))
+                    list.Add((p, m.radius, m.height));
             return list.ToArray();
         }
 
@@ -106,12 +187,15 @@ namespace LastStand.EditorTools.MapGeneration
             return t * t * (3f - 2f * t);
         }
 
-        public static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
+        public static float DistToSegment(Vector2 p, Vector2 a, Vector2 b) =>
+            Vector2.Distance(p, ClosestOnSegment(p, a, b));
+
+        public static Vector2 ClosestOnSegment(Vector2 p, Vector2 a, Vector2 b)
         {
             Vector2 ab = b - a;
             float l = ab.sqrMagnitude;
             float t = l < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / l);
-            return Vector2.Distance(p, a + ab * t);
+            return a + ab * t;
         }
 
         public static float DistToPolyline(Vector2 p, Vector2[] line)
@@ -129,11 +213,39 @@ namespace LastStand.EditorTools.MapGeneration
             return d;
         }
 
+        /// <summary>Расстояние до ближайшей тропы леса (включая тропинки к лагерям).</summary>
         public static float CorridorDistance(Vector2 p)
         {
             float d = float.MaxValue;
             foreach (var l in Corridors) d = Mathf.Min(d, DistToPolyline(p, l));
+            foreach (var l in campPaths) d = Mathf.Min(d, DistToPolyline(p, l));
             return d;
+        }
+
+        /// <summary>
+        /// Расстояние до ближайшего места, где ходят юниты: линии, тропы, поляны лагерей, берега реки.
+        /// 0 — на дороге, дальше — глубина леса.
+        /// </summary>
+        public static float WalkwayDistance(Vector2 p) =>
+            Mathf.Min(Mathf.Min(CorridorDistance(p), CampDistance(p) - CampGladeRadius),
+                      Mathf.Min(LaneDistance(p) - LaneHalfWidth, RiverDistance(p) - 9.5f));
+
+        /// <summary>Вклад холмов в высоту, м.</summary>
+        public static float MoundHeight(Vector2 p)
+        {
+            float h = 0f;
+            foreach (var m in Mounds)
+                h = Mathf.Max(h, m.height * SmoothStep(m.radius, m.radius * 0.3f, Vector2.Distance(p, m.pos)));
+            return h;
+        }
+
+        /// <summary>0..1 — насколько точка на вершине холма (для покраски камнем).</summary>
+        public static float MoundFactor(Vector2 p)
+        {
+            float f = 0f;
+            foreach (var m in Mounds)
+                f = Mathf.Max(f, SmoothStep(m.radius * 0.8f, m.radius * 0.3f, Vector2.Distance(p, m.pos)));
+            return f;
         }
 
         public static float RiverDistance(Vector2 p) => Mathf.Abs(p.x + p.y) * 0.70710678f;
@@ -161,9 +273,14 @@ namespace LastStand.EditorTools.MapGeneration
             h += BasePlateau * baseF;
             h -= RiverDepth * river * (1f - baseF);
 
-            // лёгкие холмы в лесу
+            // рельеф леса: тропы и поляны — в неглубоких ложбинах, чаща — на возвышенностях
             float wild = (1f - lane) * (1f - river) * (1f - baseF) * (1f - border);
-            h += (Mathf.PerlinNoise(p.x * 0.06f + 13.1f, p.y * 0.06f + 7.7f) - 0.5f) * 0.9f * wild;
+            float deep = SmoothStep(3f, 9f, WalkwayDistance(p)); // 0 — тропа/поляна/линия, 1 — глубина леса
+            float n1 = Mathf.PerlinNoise(p.x * 0.045f + 13.1f, p.y * 0.045f + 7.7f);
+            float n2 = Mathf.PerlinNoise(p.x * 0.11f + 41.3f, p.y * 0.11f + 19.9f);
+            float forestRelief = n1 * 1.6f + n2 * 0.6f - 0.25f;
+            float trail = (Mathf.PerlinNoise(p.x * 0.08f + 71.7f, p.y * 0.08f + 3.9f) - 0.5f) * 0.7f; // ±0.35 м на тропах
+            h += (forestRelief * deep + trail * (1f - deep) + MoundHeight(p)) * wild;
 
             // скалы по периметру; южный край низкий, чтобы не перекрывать обзор камеры (она смотрит на север)
             float rough = Mathf.PerlinNoise(p.x * 0.11f + 3.3f, p.y * 0.11f + 5.5f);
@@ -193,6 +310,8 @@ namespace LastStand.EditorTools.MapGeneration
                                             (Mathf.PerlinNoise(p.x * 0.4f, p.y * 0.4f) - 0.5f) * 1.2f));
             Take(LayerSand, 1f - SmoothStep(6f, 9f, RiverDistance(p)));
             Take(LayerDirt, 0.75f * (1f - SmoothStep(1.0f, 2.6f, CorridorDistance(p))));
+            Take(LayerDirt, 0.5f * (1f - SmoothStep(4f, 7f, CampDistance(p)))); // утоптанные поляны лагерей
+            Take(LayerStone, 0.6f * MoundFactor(p));                              // каменистые вершины холмов
 
             float dusk = DuskFactor(p);
             float jungle = Mathf.Clamp01(SmoothStep(7f, 14f, LaneDistance(p)) *

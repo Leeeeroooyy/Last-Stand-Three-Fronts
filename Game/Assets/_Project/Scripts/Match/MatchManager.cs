@@ -35,9 +35,21 @@ namespace LastStand.Match
         public TeamSide Winner { get; private set; } = TeamSide.Neutral;
         public Unit PlayerHero { get; private set; }
 
+        /// <summary>Идёт ли фаза Last Stand (время матча достигло respawn.lastStandStartTime).</summary>
+        public bool IsLastStand { get; private set; }
+
         public event Action<MatchPhase> PhaseChanged;
         public event Action<TeamSide> MatchEnded;
         public event Action<Unit> PlayerHeroChanged;
+
+        /// <summary>
+        /// Начало фазы Last Stand (один раз за матч). Точка подключения для смены атмосферы:
+        /// UI, звук, свет. Сам MatchManager атмосферу не меняет.
+        /// </summary>
+        public static event Action LastStandStarted;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => LastStandStarted = null;
 
         private void Awake()
         {
@@ -71,6 +83,21 @@ namespace LastStand.Match
             MatchTime += Time.deltaTime;
             if (Phase == MatchPhase.PreGame && MatchTime >= 0f)
                 SetPhase(MatchPhase.Playing);
+
+            if (!IsLastStand && Phase == MatchPhase.Playing && config != null
+                && config.respawn != null && MatchTime >= config.respawn.lastStandStartTime)
+            {
+                IsLastStand = true;
+                LastStandStarted?.Invoke();
+            }
+        }
+
+        /// <summary>Время возрождения героя указанного уровня, если он умирает сейчас, с.</summary>
+        public float GetHeroRespawnTime(int heroLevel)
+        {
+            if (config == null || config.respawn == null)
+                return 6f;
+            return config.respawn.Evaluate(heroLevel, MatchTime, IsLastStand);
         }
 
         private void SetPhase(MatchPhase phase)

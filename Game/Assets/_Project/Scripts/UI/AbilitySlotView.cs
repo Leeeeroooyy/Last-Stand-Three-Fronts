@@ -1,5 +1,6 @@
 using LastStand.Abilities;
 using LastStand.Controls;
+using LastStand.Heroes;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -24,6 +25,8 @@ namespace LastStand.UI
         private static readonly Color DisabledTint = new Color(0.4f, 0.4f, 0.45f, 1f);
 
         private HeroAbilities abilities;
+        private HeroProgression progression;
+        private GameObject learnBadge;
         private int index;
         private bool hovered;
         private float flash;
@@ -31,7 +34,9 @@ namespace LastStand.UI
         public void Bind(HeroAbilities heroAbilities, int slotIndex)
         {
             abilities = heroAbilities;
+            progression = heroAbilities != null ? heroAbilities.GetComponent<HeroProgression>() : null;
             index = slotIndex;
+            EnsureLearnBadge();
             hotkeyText.SetText(HeroAbilities.Hotkeys[slotIndex]);
             AbilitySlot slot = abilities != null ? abilities[slotIndex] : null;
             icon.sprite = slot?.Definition != null ? slot.Definition.icon : null;
@@ -42,12 +47,60 @@ namespace LastStand.UI
 
         public void FlashCast() => flash = 1f;
 
+        /// <summary>Кнопка «+» изучения способности (создаётся кодом, HUD.prefab пересобирать не нужно).</summary>
+        private void EnsureLearnBadge()
+        {
+            if (learnBadge != null)
+                return;
+            var go = new GameObject("LearnBadge", typeof(RectTransform), typeof(Image), typeof(Button));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(transform, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.sizeDelta = new Vector2(30f, 26f);
+            rt.anchoredPosition = new Vector2(0f, 4f);
+            go.GetComponent<Image>().color = theme != null ? theme.gold : new Color(0.91f, 0.77f, 0.51f);
+
+            var labelGo = new GameObject("Plus", typeof(RectTransform));
+            var labelRt = (RectTransform)labelGo.transform;
+            labelRt.SetParent(rt, false);
+            labelRt.anchorMin = Vector2.zero;
+            labelRt.anchorMax = Vector2.one;
+            labelRt.offsetMin = labelRt.offsetMax = Vector2.zero;
+            var plus = labelGo.AddComponent<TextMeshProUGUI>();
+            if (theme != null && theme.titleFont != null) plus.font = theme.titleFont;
+            plus.SetText("+");
+            plus.fontSize = 24f;
+            plus.alignment = TextAlignmentOptions.Center;
+            plus.color = new Color(0.08f, 0.09f, 0.13f);
+            plus.raycastTarget = false;
+
+            go.GetComponent<Button>().onClick.AddListener(() =>
+            {
+                if (PlayerCommander.Instance != null) PlayerCommander.Instance.LearnAbility(index);
+            });
+            learnBadge = go;
+            go.SetActive(false);
+        }
+
         private void Update()
         {
             if (abilities == null)
+            {
+                if (learnBadge != null && learnBadge.activeSelf) learnBadge.SetActive(false);
                 return;
+            }
 
             AbilitySlot slot = abilities[index];
+
+            // «+» над иконкой: есть очко умений и способность можно изучить (также Ctrl + клавиша).
+            bool canLearn = progression != null && progression.CanLevelAbility(index);
+            if (learnBadge != null)
+            {
+                if (learnBadge.activeSelf != canLearn) learnBadge.SetActive(canLearn);
+                if (canLearn)
+                    learnBadge.transform.localScale = Vector3.one * (1f + 0.08f * Mathf.Sin(Time.unscaledTime * 5f));
+            }
             bool learned = slot.IsLearned;
             AbilityCastError error = abilities.CanCast(index);
 

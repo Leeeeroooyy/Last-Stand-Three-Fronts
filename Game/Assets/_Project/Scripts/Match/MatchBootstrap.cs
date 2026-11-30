@@ -2,10 +2,13 @@ using System.Collections.Generic;
 using LastStand.CameraControl;
 using LastStand.Core;
 using LastStand.Creeps;
+using LastStand.Economy;
 using LastStand.Heroes;
 using LastStand.Map;
 using LastStand.Structures;
+using LastStand.UI;
 using LastStand.Units;
+using LastStand.Vision;
 using UnityEngine;
 
 namespace LastStand.Match
@@ -48,7 +51,21 @@ namespace LastStand.Match
             if (creepSpawner != null)
                 creepSpawner.Initialize(config);
 
+            var economy = GetComponent<MatchEconomy>();
+            if (economy == null) economy = gameObject.AddComponent<MatchEconomy>();
+            economy.Initialize(config.economy);
+
+            var neutrals = GetComponent<NeutralCampManager>();
+            if (neutrals == null) neutrals = gameObject.AddComponent<NeutralCampManager>();
+            neutrals.Initialize(config);
+
+            var fog = GetComponent<FogOfWar>();
+            if (fog == null) fog = gameObject.AddComponent<FogOfWar>();
+            fog.Initialize(config.fogOfWar, config.playerTeam);
+
             SpawnPlayerHero();
+            EconomyHudView.Attach(config.economy);
+            LastStand.UI.Minimap.MinimapView.Attach();
         }
 
         // ---------- Постройки ----------

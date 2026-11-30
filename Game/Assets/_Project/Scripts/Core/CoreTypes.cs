@@ -75,8 +75,10 @@ namespace LastStand.Core
         public static float ArmorMultiplier(float armor) =>
             1f - 0.06f * armor / (1f + 0.06f * Mathf.Abs(armor));
 
-        public static bool IsEnemy(TeamSide a, TeamSide b) =>
-            a != b && a != TeamSide.Neutral && b != TeamSide.Neutral;
+        /// <summary>
+        /// Враги ли стороны. Нейтральные крипы леса враждебны обеим командам (их можно атаковать и фармить).
+        /// </summary>
+        public static bool IsEnemy(TeamSide a, TeamSide b) => a != b;
 
         public static bool Matches(TeamFilter filter, TeamSide source, TeamSide target) => filter switch
         {

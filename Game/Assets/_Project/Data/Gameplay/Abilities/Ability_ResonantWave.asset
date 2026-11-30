@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0c1e59d5e0b8e374ca3fb97234c13cd4, type: 3}
+  m_Name: Ability_ResonantWave
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.ResonantWaveAbility
+  displayName: Resonant Wave
+  description: Sends a resonant wave forward. Allies it passes are hastened (move and attack speed); enemies are slowed by the same amount. Switches Cantor to Tempo stance (C).
+  icon: {fileID: 21300000, guid: 9168a2c62bb86b442850122979b4221b, type: 3}
+  element: 0
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 3
+  targetTeam: 2
+  castPoint: 0.25
+  castAnimation: 
+  manaCost:
+  - 80
+  cooldown:
+  - 14
+  - 13
+  - 12
+  - 11
+  castRange:
+  - 10
+  areaRadius:
+  - 0
+  lineWidth: 3
+  travelTime: 0.4
+  vfxHeight: 0.15
+  duration:
+  - 2
+  moveSpeedPercent:
+  - 20
+  - 25
+  - 30
+  - 35
+  attackSpeed:
+  - 25
+  - 35
+  - 45
+  - 55
+  allyBuffId: resonant_wave_haste
+  enemyDebuffId: resonant_wave_slow
+  waveVfx: {fileID: 8661195002981582073, guid: 80e48cd7b5de0934c941d9e8dab7da7a, type: 3}
+  allyHitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}
+  enemyHitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

@@ -35,6 +35,7 @@ namespace LastStand.UI
         [SerializeField] private AudioLibrary audioLibrary;
 
         private CanvasGroup current;
+        private Coroutine switching;
         private bool loading;
 
         private void Awake()
@@ -84,8 +85,25 @@ namespace LastStand.UI
             if (loading || target == current)
                 return;
             Click();
-            StartCoroutine(Switch(current, target));
+            // Быстрый повторный переход (двойной клик, Esc сразу после Enter): прерываем прошлую анимацию,
+            // иначе её завершение выключит панель, которая уже снова стала текущей.
+            if (switching != null)
+            {
+                StopCoroutine(switching);
+                SnapTo(current);
+            }
+            switching = StartCoroutine(Switch(current, target));
             current = target;
+        }
+
+        /// <summary>Мгновенно показывает одну панель и скрывает остальные.</summary>
+        private void SnapTo(CanvasGroup visible)
+        {
+            foreach (CanvasGroup g in new[] { mainGroup, heroSelect.Group, settingsView.Group, creditsGroup })
+            {
+                SetVisible(g, g == visible, instant: true);
+                g.transform.localScale = Vector3.one;
+            }
         }
 
         private IEnumerator Switch(CanvasGroup from, CanvasGroup to)
@@ -104,6 +122,7 @@ namespace LastStand.UI
             from.gameObject.SetActive(false);
             to.alpha = 1f;
             to.transform.localScale = Vector3.one;
+            switching = null;
         }
 
         private static void SetVisible(CanvasGroup g, bool visible, bool instant)

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using LastStand.Abilities;
 using LastStand.Core;
+using LastStand.Economy;
 using LastStand.Match;
 using LastStand.Units;
 using UnityEngine;
@@ -21,10 +22,14 @@ namespace LastStand.Heroes
         private UnitMotor motor;
         private Renderer[] renderers;
         private Coroutine respawnRoutine;
+        private HeroProgression progression;
+        private HeroInventory inventory;
 
         public HeroDefinition Definition => definition;
         public Unit Unit => unit;
-        public int Level { get; private set; } = 1;
+        public int Level => progression != null ? progression.Level : 1;
+        public HeroProgression Progression => progression;
+        public HeroInventory Inventory => inventory;
         public bool IsRespawning => respawnRoutine != null;
         public float RespawnRemaining { get; private set; }
 
@@ -46,6 +51,16 @@ namespace LastStand.Heroes
             definition = def;
             unit.Setup(def.heroName, UnitKind.Hero, team, def.stats, def.bodyRadius, def.barHeight);
             GetComponent<HeroAbilities>().Setup(def.abilities);
+
+            // Экономика героя: золото, опыт, уровни, инвентарь (числа — MatchConfig.economy).
+            MatchManager match = MatchManager.Instance;
+            EconomySettings economy = match != null && match.Config != null ? match.Config.economy : null;
+            progression = GetComponent<HeroProgression>();
+            if (progression == null) progression = gameObject.AddComponent<HeroProgression>();
+            progression.Initialize(def, economy);
+            inventory = GetComponent<HeroInventory>();
+            if (inventory == null) inventory = gameObject.AddComponent<HeroInventory>();
+            inventory.Initialize(economy);
         }
 
         private void OnDied(Unit u, Unit killer)
@@ -58,7 +73,8 @@ namespace LastStand.Heroes
         private IEnumerator RespawnRoutine()
         {
             MatchManager match = MatchManager.Instance;
-            float time = match != null && match.Config != null ? match.Config.heroRespawnTime : 6f;
+            // Время растёт с уровнем героя и временем матча, в фазе Last Stand умножается (MatchConfig.respawn).
+            float time = match != null ? match.GetHeroRespawnTime(Level) : 6f;
             RespawnRemaining = time;
 
             bool hidden = false;

@@ -3,6 +3,7 @@ using LastStand.Core;
 using LastStand.Heroes;
 using LastStand.Map;
 using LastStand.Match;
+using LastStand.Vision;
 using UnityEngine;
 
 namespace LastStand.UI
@@ -57,6 +58,13 @@ namespace LastStand.UI
                 Unit u = units[i];
                 if (!u.IsAlive)
                     continue;
+
+                // Юнит в тумане войны — как за экраном: полоску убираем.
+                if (!FogOfWar.CanPlayerSee(u))
+                {
+                    Release(u);
+                    continue;
+                }
 
                 Vector3 world = u.Position + Vector3.up * u.BarHeight;
                 Vector3 screen = viewCamera.WorldToScreenPoint(world);

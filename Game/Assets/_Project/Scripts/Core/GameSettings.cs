@@ -18,7 +18,8 @@ namespace LastStand.Core
         public static readonly int[] FrameLimits = { 30, 60, 120, 144, 0 };
         public static readonly int[] MsaaLevels = { 1, 2, 4, 8 };
         public static readonly string[] ShadowNames = { "OFF", "LOW", "MEDIUM", "HIGH" };
-        private static readonly float[] ShadowDistances = { 0f, 35f, 70f, 110f };
+        // Камера на максимальном отдалении видит землю примерно на 90 м — тени должны доходить до края экрана.
+        private static readonly float[] ShadowDistances = { 0f, 60f, 100f, 140f };
         private static readonly int[] ShadowResolutions = { 512, 1024, 2048, 4096 };
 
         /// <summary>Любая настройка изменилась (UI-масштаб, счётчик FPS и т.п. подписываются).</summary>

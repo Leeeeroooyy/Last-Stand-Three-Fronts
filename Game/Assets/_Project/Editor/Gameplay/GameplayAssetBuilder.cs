@@ -119,6 +119,9 @@ namespace LastStand.EditorTools.Gameplay
 
                 Progress("Стартовое меню…", 0.97f);
                 MainMenuSceneBuilder.Build(reopenMap: true);
+
+                // Cantor: свой префаб на пересозданном AC_Barbarian и место в списке героев (вместо заготовки Lyra).
+                CantorBuilder.Build();
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");
             }
             finally
@@ -387,8 +390,6 @@ namespace LastStand.EditorTools.Gameplay
                     "A duelist who walks between the fronts and strikes where the line is thinnest."),
                 Placeholder("Bastion", "the Iron Oath", HeroRole.Tank,
                     "A living wall of the Dawn: where Bastion stands, the lane does not fall."),
-                Placeholder("Lyra", "the Dawnsinger", HeroRole.Support,
-                    "Her hymns mend wounds and turn the tide of a failing push."),
                 Placeholder("Morrow", "the Grave Tide", HeroRole.Carry,
                     "A Dusk revenant who grows stronger with every soul on the battlefield."),
                 Placeholder("Kael", "the Storm Herald", HeroRole.Support,

@@ -461,17 +461,38 @@ namespace LastStand.EditorTools.ThirdParty
 
         // ================= Природа Quaternius =================
 
-        private static readonly string[] TreeModels = { "Pine_1", "Pine_3", "Pine_5", "CommonTree_1" };
+        /// <summary>Модели деревьев: первые четыре — прежние варианты (имена префабов не меняются), дальше — добавленные.</summary>
+        private static readonly string[] TreeModels =
+        {
+            "Pine_1", "Pine_3", "Pine_5", "CommonTree_1",
+            "Pine_2", "Pine_4", "CommonTree_2", "CommonTree_4"
+        };
+
+        /// <summary>Сколько вариантов деревьев умеет собирать BuildTree.</summary>
+        public static int TreeModelCount => TreeModels.Length;
+
+        /// <summary>Имя FBX-модели дерева (без расширения) для варианта index.</summary>
+        public static string TreeModelName(int index) => TreeModels[index];
+
+        /// <summary>Есть ли FBX дерева варианта index в проекте.</summary>
+        public static bool HasTreeModel(int index) =>
+            index >= 0 && index < TreeModels.Length && Exists($"{NatureDir}/Models/{TreeModels[index]}.fbx");
+
+        /// <summary>Есть ли модель куста для подлеска.</summary>
+        public static bool HasBush => Exists($"{NatureDir}/Models/Bush_Common.fbx");
 
         /// <summary>Листва Dawn — живая зелень, Dusk — холодные сине-фиолетовые тона.</summary>
         private static Color LeafTint(TeamSide side, bool alt) => side == TeamSide.Dusk
             ? (alt ? new Color(0.42f, 0.3f, 0.5f) : new Color(0.22f, 0.4f, 0.42f))
             : (alt ? new Color(0.52f, 0.66f, 0.27f) : new Color(0.3f, 0.52f, 0.26f));
 
-        /// <summary>Содержимое префаба дерева (index 0–3 — те же варианты, что у заглушек Tree_Pine_A/B/C и Tree_Round_A).</summary>
+        /// <summary>
+        /// Содержимое префаба дерева (index 0–3 — те же варианты, что у заглушек Tree_Pine_A/B/C и Tree_Round_A,
+        /// 4–7 — дополнительные модели). Нечётные варианты получают альтернативный оттенок листвы.
+        /// </summary>
         public static void BuildTree(GameObject root, int index, TeamSide side)
         {
-            bool alt = index == 1 || index == 3;
+            bool alt = (index & 1) == 1;
             string model = TreeModels[index];
             bool pine = model.StartsWith("Pine");
             Material bark = TexturedMaterial("M_QN_Bark", $"{NatureDir}/Textures/Bark_NormalTree.png", new Color(0.85f, 0.8f, 0.75f), 0.05f);
@@ -480,6 +501,20 @@ namespace LastStand.EditorTools.ThirdParty
 
             GameObject mesh = AddModel(root.transform, $"{NatureDir}/Models/{model}.fbx", "Mesh", Vector3.zero, pine ? 0.78f : 0.82f);
             RemapMaterials(mesh, n => n.StartsWith("Bark") ? bark : leaves);
+            SetStaticRecursive(mesh, StaticEditorFlags.BatchingStatic);
+        }
+
+        /// <summary>
+        /// Содержимое префаба куста подлеска: без коллайдера и без теней (чистая декорация, не влияет на NavMesh).
+        /// </summary>
+        public static void BuildBush(GameObject root, TeamSide side)
+        {
+            Material leaves = TexturedMaterial($"M_QN_Bush_{side}", $"{NatureDir}/Textures/Leaves_TwistedTree.png",
+                LeafTint(side, true), 0.05f, alphaClip: true, doubleSided: true);
+            GameObject mesh = AddModel(root.transform, $"{NatureDir}/Models/Bush_Common.fbx", "Mesh", Vector3.zero, 0.8f);
+            RemapMaterials(mesh, _ => leaves);
+            foreach (Renderer r in mesh.GetComponentsInChildren<Renderer>(true))
+                r.shadowCastingMode = ShadowCastingMode.Off;
             SetStaticRecursive(mesh, StaticEditorFlags.BatchingStatic);
         }
 

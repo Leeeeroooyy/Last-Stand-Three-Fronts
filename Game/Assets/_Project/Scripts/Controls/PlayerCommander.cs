@@ -145,10 +145,12 @@ namespace LastStand.Controls
                 }
             }
 
-            if (kb.qKey.wasPressedThisFrame) BeginAbility(0);
-            if (kb.wKey.wasPressedThisFrame) BeginAbility(1);
-            if (kb.eKey.wasPressedThisFrame) BeginAbility(2);
-            if (kb.rKey.wasPressedThisFrame) BeginAbility(3);
+            // Ctrl + Q/W/E/R — изучить способность за очко умений.
+            bool learn = kb.ctrlKey.isPressed;
+            if (kb.qKey.wasPressedThisFrame) AbilityKey(0, learn);
+            if (kb.wKey.wasPressedThisFrame) AbilityKey(1, learn);
+            if (kb.eKey.wasPressedThisFrame) AbilityKey(2, learn);
+            if (kb.rKey.wasPressedThisFrame) AbilityKey(3, learn);
 
             if (kb.aKey.wasPressedThisFrame && hero.IsAlive)
             {
@@ -166,6 +168,30 @@ namespace LastStand.Controls
                 controller.IssueHold();
             }
         }
+
+        private void AbilityKey(int slot, bool learn)
+        {
+            if (learn) LearnAbility(slot);
+            else BeginAbility(slot);
+        }
+
+        /// <summary>Изучить способность (Ctrl + клавиша или «+» над иконкой в HUD).</summary>
+        public void LearnAbility(int slot)
+        {
+            HeroProgression progression = hero != null ? hero.GetComponent<HeroProgression>() : null;
+            if (progression == null)
+                return;
+            if (progression.TryLevelAbility(slot))
+            {
+                GameAudio.PlayUi(error: false);
+                return;
+            }
+            Notify?.Invoke(progression.LevelAbilityError(slot));
+            GameAudio.PlayUi(error: true);
+        }
+
+        /// <summary>Сообщение игроку внизу экрана (ошибки магазина и т.п.).</summary>
+        public void ShowMessage(string message) => Notify?.Invoke(message);
 
         /// <summary>Нажатие клавиши способности (также вызывается кликом по иконке в HUD).</summary>
         public void BeginAbility(int slot)

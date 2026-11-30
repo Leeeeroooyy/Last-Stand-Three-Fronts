@@ -1,4 +1,5 @@
 using LastStand.Core;
+using LastStand.Vision;
 using UnityEngine;
 
 namespace LastStand.Controls
@@ -28,7 +29,7 @@ namespace LastStand.Controls
             for (int i = 0; i < units.Count; i++)
             {
                 Unit u = units[i];
-                if (u == ignore || !u.IsAlive)
+                if (u == ignore || !u.IsAlive || !FogOfWar.CanPlayerSee(u))
                     continue;
                 if (!TryGetScreenRect(camera, u, out Rect rect) || !rect.Contains(screenPoint))
                     continue;

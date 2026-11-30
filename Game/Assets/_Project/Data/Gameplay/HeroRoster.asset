@@ -31,12 +31,12 @@ MonoBehaviour:
     role: 1
     lore: 'A living wall of the Dawn: where Bastion stands, the lane does not fall.'
     portrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
-  - hero: {fileID: 0}
-    name: Lyra
-    title: the Dawnsinger
-    role: 2
-    lore: Her hymns mend wounds and turn the tide of a failing push.
-    portrait: {fileID: 21300000, guid: be32d41546961564e9eadaad4d3132d7, type: 3}
+  - hero: {fileID: 11400000, guid: d542bd80c4f31e1448320c2b06e9b4cd, type: 2}
+    name: ???
+    title: 
+    role: 0
+    lore: 
+    portrait: {fileID: 0}
   - hero: {fileID: 0}
     name: Morrow
     title: the Grave Tide

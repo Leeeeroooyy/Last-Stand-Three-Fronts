@@ -30,5 +30,15 @@ namespace LastStand.UI
         [Header("Стороны")]
         public Color dawn = new Color(1f, 0.76f, 0.38f);
         public Color dusk = new Color(0.74f, 0.45f, 1f);
+
+        [Header("Миникарта")]
+        [Tooltip("Нейтральные крипы и лагеря на миникарте.")]
+        public Color minimapNeutral = new Color(0.86f, 0.78f, 0.52f);
+        [Tooltip("Пинг (Alt + ЛКМ по миникарте).")]
+        public Color minimapPing = new Color(1f, 0.85f, 0.35f);
+        [Tooltip("Туман на миникарте: цвет и сила (a) в неразведанной области.")]
+        public Color minimapFog = new Color(0.02f, 0.03f, 0.06f, 0.85f);
+        [Tooltip("Отметка приказа движения (ПКМ по миникарте).")]
+        public Color minimapMove = new Color(0.45f, 0.9f, 0.5f);
     }
 }
