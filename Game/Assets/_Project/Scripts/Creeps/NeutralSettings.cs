@@ -4,18 +4,26 @@ using UnityEngine;
 
 namespace LastStand.Creeps
 {
-    /// <summary>Нейтральный крип в лагере: модель (ближний/дальний бой), характеристики, размер.</summary>
+    /// <summary>
+    /// Лесной крип в лагере: модель, оттенок, размер, характеристики и способности.
+    /// Если своей модели (prefab) нет, берётся модель крипа линии (model) с оттенком.
+    /// </summary>
     [Serializable]
     public sealed class NeutralCreepSpec
     {
         public string name = "Neutral";
-        [Tooltip("Чья модель используется (берётся префаб крипа этого типа из MatchConfig).")]
+        [Tooltip("Своя модель крипа (префаб с Unit/UnitMotor/UnitAttack). Пусто — модель крипа линии.")]
+        public GameObject prefab;
+        [Tooltip("Если своей модели нет — чья модель используется (берётся префаб крипа этого типа из MatchConfig).")]
         public CreepType model = CreepType.Melee;
+        [Tooltip("Оттенок модели. Прозрачный (a = 0) — общий оттенок нейтралов.")]
+        public Color tint = new Color(0f, 0f, 0f, 0f);
         [Min(0.3f)] public float scale = 1f;
         public UnitStats stats = new UnitStats();
+        public NeutralAbility[] abilities = new NeutralAbility[0];
     }
 
-    /// <summary>Тип лагеря (малый, средний, большой): какие крипы в нём появляются.</summary>
+    /// <summary>Тип лагеря: какие крипы в нём появляются.</summary>
     [Serializable]
     public sealed class NeutralCampType
     {
@@ -40,6 +48,12 @@ namespace LastStand.Creeps
         }
     }
 
+    /// <summary>Эффекты для способностей лесных крипов (собирает VfxFactory; без них способности работают, но без визуала).</summary>
+    public struct NeutralVfx
+    {
+        public GameObject Stun, Burn, Heal, Spores, SpikeBurst, StompImpact, StompTelegraph;
+    }
+
     /// <summary>
     /// Нейтральные лагеря леса (как в Dota 2): первое появление, респаун раз в интервал, если лагерь пуст
     /// и в его центре никто не стоит; крипы атакуют только обидчиков и возвращаются домой.
@@ -47,6 +61,8 @@ namespace LastStand.Creeps
     [Serializable]
     public sealed class NeutralSettings
     {
+        public const int OrcWarband = 0, YetiDen = 1, MushroomGrove = 2, DemonCircle = 3;
+
         public bool enabled = true;
         [Tooltip("Время матча первого появления, с.")]
         public float firstSpawnTime = 30f;
@@ -56,68 +72,209 @@ namespace LastStand.Creeps
         public float blockRadius = 3.5f;
         [Tooltip("Дальше этого расстояния от лагеря крипы не преследуют и возвращаются, м.")]
         public float leashRadius = 11f;
-        [Tooltip("Оттенок моделей нейтралов (умножается на цвет материала).")]
+        [Tooltip("Общий оттенок моделей нейтралов (если у крипа нет своего).")]
         public Color tint = new Color(0.62f, 0.9f, 0.5f);
 
-        public NeutralCampType[] campTypes = DefaultCampTypes();
+        public NeutralCampType[] campTypes = DefaultCampTypes(default);
         public NeutralCampPlacement[] camps = DefaultCamps();
 
         // ---------- Значения по умолчанию ----------
 
-        private static UnitStats Melee(float hp, float armor, float dmgMin, float dmgMax, int gold, int xp, float bat = 1.35f) =>
+        private static UnitStats Melee(float hp, float armor, float dmgMin, float dmgMax, int gold, int goldMax, int xp,
+            float bat = 1.35f, float speed = 4.8f) =>
             new UnitStats
             {
                 maxHealth = hp, healthRegen = 1f, armor = armor, damageMin = dmgMin, damageMax = dmgMax,
                 attackRange = 1.2f, baseAttackTime = bat, attackPoint = 0.4f, attackBackswing = 0.5f,
-                moveSpeed = 4.8f, turnRate = 720f, acquisitionRange = 6f, visionRange = 10f,
-                goldBounty = gold, xpBounty = xp
+                moveSpeed = speed, turnRate = 720f, acquisitionRange = 6f, visionRange = 10f,
+                goldBounty = gold, goldBountyMax = goldMax, xpBounty = xp
             };
 
-        private static UnitStats Ranged(float hp, float armor, float dmgMin, float dmgMax, int gold, int xp) =>
+        private static UnitStats Ranged(float hp, float armor, float dmgMin, float dmgMax, int gold, int goldMax, int xp) =>
             new UnitStats
             {
                 maxHealth = hp, healthRegen = 1f, armor = armor, damageMin = dmgMin, damageMax = dmgMax,
                 attackRange = 5f, baseAttackTime = 1.6f, attackPoint = 0.5f, attackBackswing = 0.4f,
                 projectileSpeed = 14f, moveSpeed = 4.8f, turnRate = 720f, acquisitionRange = 6f, visionRange = 10f,
-                goldBounty = gold, xpBounty = xp
+                goldBounty = gold, goldBountyMax = goldMax, xpBounty = xp
             };
 
-        public static NeutralCampType[] DefaultCampTypes() => new[]
+        private static Color C(float r, float g, float b) => new Color(r, g, b, 1f);
+
+        /// <summary>
+        /// Четыре типа лагерей. Модели (prefab) подставляет сборщик ассетов, когда они есть;
+        /// до тех пор крипы — модели линии со своим оттенком и размером.
+        /// </summary>
+        public static NeutralCampType[] DefaultCampTypes(NeutralVfx vfx)
         {
-            new NeutralCampType
+            StatusEffectData Stun(float t) => new StatusEffectData
+                { id = "stun", duration = t, isDebuff = true, states = UnitStates.Stunned, attachedVfx = vfx.Stun, vfxHeight = 1.02f };
+            StatusEffectData Slow(string id, float percent, float t) => new StatusEffectData
+                { id = id, duration = t, isDebuff = true, moveSpeedPercent = -percent };
+
+            var orcBrute = new NeutralCreepSpec
             {
-                name = "Small Camp",
-                creeps = new[]
-                {
-                    new NeutralCreepSpec { name = "Bog Ghoul", scale = 0.9f, stats = Melee(380f, 1f, 16f, 20f, 28, 40) },
-                    new NeutralCreepSpec { name = "Bog Ghoul", scale = 0.9f, stats = Melee(380f, 1f, 16f, 20f, 28, 40) },
-                }
-            },
-            new NeutralCampType
+                name = "Orc Brute", tint = C(0.55f, 0.85f, 0.45f), scale = 1.05f,
+                stats = Melee(600f, 2f, 22f, 27f, 38, 44, 60)
+            };
+            var monkroose = new NeutralCreepSpec
             {
-                name = "Medium Camp",
-                creeps = new[]
-                {
-                    new NeutralCreepSpec { name = "Grave Warden", stats = Melee(560f, 2f, 22f, 26f, 38, 55) },
-                    new NeutralCreepSpec { name = "Grave Warden", stats = Melee(560f, 2f, 22f, 26f, 38, 55) },
-                    new NeutralCreepSpec { name = "Hex Caller", model = CreepType.Ranged, stats = Ranged(420f, 0f, 20f, 26f, 42, 60) },
-                }
-            },
-            new NeutralCampType
+                name = "Monkroose", tint = C(0.95f, 0.62f, 0.35f), scale = 0.85f,
+                stats = Melee(380f, 0f, 14f, 18f, 28, 34, 45, bat: 1.0f, speed: 5.2f)
+            };
+
+            return new[]
             {
-                name = "Large Camp",
-                creeps = new[]
+                new NeutralCampType
                 {
-                    new NeutralCreepSpec { name = "Barrow Lord", scale = 1.35f, stats = Melee(1150f, 4f, 42f, 50f, 85, 115, 1.4f) },
-                    new NeutralCreepSpec { name = "Grave Warden", stats = Melee(560f, 2f, 22f, 26f, 38, 55) },
-                    new NeutralCreepSpec { name = "Grave Warden", stats = Melee(560f, 2f, 22f, 26f, 38, 55) },
+                    name = "Orc Warband",
+                    creeps = new[]
+                    {
+                        orcBrute,
+                        orcBrute,
+                        new NeutralCreepSpec
+                        {
+                            name = "Orc Shaman", model = CreepType.Ranged, tint = C(0.95f, 0.72f, 0.4f),
+                            stats = Ranged(420f, 1f, 20f, 25f, 42, 48, 65),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Mending Chant", kind = NeutralAbilityKind.HealAlly, cooldown = 8f, radius = 9f,
+                                    amount = 160f, castTime = 0.6f, healBelow = 0.75f, vfx = vfx.Heal
+                                }
+                            }
+                        },
+                    }
+                },
+                new NeutralCampType
+                {
+                    name = "Yeti Den",
+                    creeps = new[]
+                    {
+                        new NeutralCreepSpec
+                        {
+                            name = "Frostpelt Yeti", tint = C(0.82f, 0.95f, 1.15f), scale = 1.2f,
+                            stats = Melee(800f, 3f, 28f, 34f, 52, 60, 80, bat: 1.5f),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Frost Claws", kind = NeutralAbilityKind.StrikeEffect,
+                                    status = Slow("frost_claws", 30f, 1.5f)
+                                }
+                            }
+                        },
+                        new NeutralCreepSpec
+                        {
+                            name = "Monkroose", tint = monkroose.tint, scale = monkroose.scale, stats = monkroose.stats,
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Pack Frenzy", kind = NeutralAbilityKind.AttackSpeedAura, radius = 7f, amount = 25f
+                                }
+                            }
+                        },
+                        monkroose,
+                    }
+                },
+                new NeutralCampType
+                {
+                    name = "Mushroom Grove",
+                    creeps = new[]
+                    {
+                        new NeutralCreepSpec
+                        {
+                            name = "Mushroom King", tint = C(0.6f, 0.75f, 1.1f), scale = 1.4f,
+                            stats = Melee(1300f, 4f, 42f, 50f, 85, 95, 120, bat: 1.5f),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Royal Stomp", kind = NeutralAbilityKind.Stomp, cooldown = 11f, radius = 3.5f,
+                                    amount = 70f, castTime = 0.7f, status = Stun(1.2f),
+                                    vfx = vfx.StompImpact, vfxScale = 1f,
+                                    telegraphVfx = vfx.StompTelegraph, telegraphScale = 2.2f
+                                }
+                            }
+                        },
+                        new NeutralCreepSpec
+                        {
+                            name = "Spore Spitter", model = CreepType.Ranged, tint = C(0.75f, 0.95f, 0.5f),
+                            stats = Ranged(450f, 1f, 24f, 30f, 45, 52, 70),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Clinging Spores", kind = NeutralAbilityKind.StrikeEffect,
+                                    status = Slow("clinging_spores", 15f, 2f)
+                                }
+                            }
+                        },
+                        new NeutralCreepSpec
+                        {
+                            name = "Mushnub", tint = C(1f, 0.88f, 0.68f), scale = 0.8f,
+                            stats = Melee(420f, 1f, 18f, 22f, 34, 40, 50),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Spore Cloud", kind = NeutralAbilityKind.DeathBurst, radius = 3f, amount = 0f,
+                                    status = Slow("spore_cloud", 35f, 2.5f), vfx = vfx.Spores, vfxScale = 1.2f
+                                }
+                            }
+                        },
+                    }
+                },
+                new NeutralCampType
+                {
+                    name = "Demon Circle",
+                    creeps = new[]
+                    {
+                        new NeutralCreepSpec
+                        {
+                            name = "Ember Demon", tint = C(1.15f, 0.45f, 0.35f), scale = 1.35f,
+                            stats = Melee(1200f, 3f, 40f, 48f, 85, 95, 120, bat: 1.45f),
+                            abilities = new[]
+                            {
+                                new NeutralAbility
+                                {
+                                    name = "Burning Presence", kind = NeutralAbilityKind.CombatAura, radius = 3.5f,
+                                    status = new StatusEffectData
+                                    {
+                                        id = "ember_burn", duration = 1f, isDebuff = true, damagePerSecond = 18f,
+                                        damageType = DamageType.Magical, element = Element.Fire,
+                                        attachedVfx = vfx.Burn, vfxHeight = 0.35f
+                                    }
+                                }
+                            }
+                        },
+                        Spikeling(vfx),
+                        Spikeling(vfx),
+                    }
+                },
+            };
+        }
+
+        private static NeutralCreepSpec Spikeling(NeutralVfx vfx) => new NeutralCreepSpec
+        {
+            name = "Spikeling", tint = C(0.5f, 1f, 0.5f), scale = 0.9f,
+            stats = Melee(520f, 4f, 20f, 24f, 38, 44, 55),
+            abilities = new[]
+            {
+                new NeutralAbility
+                {
+                    name = "Spike Burst", kind = NeutralAbilityKind.DeathBurst, radius = 3f, amount = 60f,
+                    damageType = DamageType.Physical, vfx = vfx.SpikeBurst, vfxScale = 0.8f
                 }
-            },
+            }
         };
 
         /// <summary>
         /// 8 лагерей: две точки в нижнем лесу Dawn, остальные — зеркала, как у генератора карты
-        /// (диагональ и центр). По 4 лагеря на сторону: 2 больших и 2 средних.
+        /// (диагональ и центр). У каждой стороны по одному лагерю каждого типа:
+        /// исходная четверть — Орочий отряд и Грибная роща, отражённая по диагонали — Логово йети и Круг демонов.
         /// Лагеря стоят на полянах рядом с тропами леса (генератор карты расчищает поляну и тропинку к ней),
         /// не ближе ~18 м к центрам башен, ~17 м к осям линий и ~20 м к оси реки.
         /// </summary>
@@ -125,19 +282,20 @@ namespace LastStand.Creeps
         {
             var quarter = new[]
             {
-                new NeutralCampPlacement(new Vector2(-9f, -46f), 1, -30f), // средний, западная часть леса, у тропы к сундуку
-                new NeutralCampPlacement(new Vector2(19f, -48f), 2, 31f),  // большой, восточная часть леса, ближе к реке
+                // точка, тип в исходной четверти, тип в отражённой по диагонали, поворот
+                (pos: new Vector2(-9f, -46f), type: OrcWarband, diagType: YetiDen, facing: -30f),   // средний, у тропы к сундуку
+                (pos: new Vector2(19f, -48f), type: MushroomGrove, diagType: DemonCircle, facing: 31f), // большой, ближе к реке
             };
             var result = new NeutralCampPlacement[quarter.Length * 4];
             int k = 0;
-            foreach (NeutralCampPlacement c in quarter)
+            foreach (var c in quarter)
             {
-                Vector2 p = c.position;
+                Vector2 p = c.pos;
                 Vector2 diag = new Vector2(p.y, p.x);
-                result[k++] = c;
-                result[k++] = new NeutralCampPlacement(diag, c.campType, 90f - c.facing);
-                result[k++] = new NeutralCampPlacement(-p, c.campType, c.facing + 180f);
-                result[k++] = new NeutralCampPlacement(-diag, c.campType, 270f - c.facing);
+                result[k++] = new NeutralCampPlacement(p, c.type, c.facing);
+                result[k++] = new NeutralCampPlacement(diag, c.diagType, 90f - c.facing);
+                result[k++] = new NeutralCampPlacement(-p, c.type, c.facing + 180f);
+                result[k++] = new NeutralCampPlacement(-diag, c.diagType, 270f - c.facing);
             }
             return result;
         }

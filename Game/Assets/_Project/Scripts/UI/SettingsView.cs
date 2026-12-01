@@ -4,6 +4,7 @@ using LastStand.Audio;
 using LastStand.Core;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace LastStand.UI
@@ -24,6 +25,8 @@ namespace LastStand.UI
         [SerializeField] private GameObject choiceTemplate;
         [SerializeField] private GameObject sliderTemplate;
         [SerializeField] private GameObject infoTemplate;
+        [SerializeField] private GameObject keyTemplate;
+        [SerializeField] private ScrollRect scroll;
         [SerializeField] private Button resetButton;
         [SerializeField] private Button backButton;
         [SerializeField] private AudioLibrary audioLibrary;
@@ -32,6 +35,8 @@ namespace LastStand.UI
         private readonly List<Action> refreshers = new List<Action>();
         private int tab;
         private bool built;
+        private GameAction? capturing;
+        private int captureFrame;
 
         public CanvasGroup Group => group;
         public Button BackButton => backButton;
@@ -64,6 +69,7 @@ namespace LastStand.UI
 
         private void OnDisable()
         {
+            StopCapture();
             GameSettings.Changed -= Refresh;
             GameSettings.Save();
         }
@@ -72,6 +78,7 @@ namespace LastStand.UI
 
         private void ShowTab(int index)
         {
+            StopCapture();
             built = true;
             tab = index;
             for (int i = 0; i < tabMarkers.Length; i++)
@@ -86,6 +93,8 @@ namespace LastStand.UI
             refreshers.Clear();
             BuildTab(index);
             Refresh();
+            if (scroll != null)
+                scroll.content.anchoredPosition = new Vector2(scroll.content.anchoredPosition.x, 0f);
         }
 
         private void BuildTab(int index)
@@ -107,8 +116,8 @@ namespace LastStand.UI
                             : GameSettings.FrameLimits[GameSettings.FrameLimit] > 0 ? $"{GameSettings.FrameLimits[GameSettings.FrameLimit]} FPS" : "UNLIMITED",
                         d => GameSettings.FrameLimit = Wrap(GameSettings.FrameLimit + d, GameSettings.FrameLimits.Length));
                     Slider("RENDER SCALE", 0.5f, 1f, () => GameSettings.RenderScale, v => GameSettings.RenderScale = v, Percent);
-                    Choice("ANTI-ALIASING", () => GameSettings.AntiAliasing == 0 ? "OFF" : $"MSAA {GameSettings.MsaaLevels[GameSettings.AntiAliasing]}×",
-                        d => GameSettings.AntiAliasing = Wrap(GameSettings.AntiAliasing + d, GameSettings.MsaaLevels.Length));
+                    Choice("ANTI-ALIASING", () => GameSettings.AaNames[(int)GameSettings.AntiAliasing],
+                        d => GameSettings.AntiAliasing = (GameSettings.AaMode)Wrap((int)GameSettings.AntiAliasing + d, GameSettings.AaNames.Length));
                     Choice("SHADOWS", () => GameSettings.ShadowNames[GameSettings.Shadows],
                         d => GameSettings.Shadows = Wrap(GameSettings.Shadows + d, GameSettings.ShadowNames.Length));
                     break;
@@ -132,13 +141,24 @@ namespace LastStand.UI
                     break;
 
                 default:
+                    for (int i = 0; i < 4; i++)
+                        KeyRow($"ABILITY {i + 1}", GameAction.Ability1 + i);
+                    KeyRow("ATTACK MOVE  (+ LEFT CLICK)", GameAction.AttackMove);
+                    KeyRow("STOP", GameAction.Stop);
+                    KeyRow("HOLD POSITION", GameAction.Hold);
+                    KeyRow("SHOP", GameAction.Shop);
+                    for (int i = 0; i < 6; i++)
+                        KeyRow($"ITEM {i + 1}", GameAction.Item1 + i);
+                    KeyRow("CENTER CAMERA ON HERO", GameAction.CenterCamera);
+                    KeyRow("CAMERA UP", GameAction.CameraUp);
+                    KeyRow("CAMERA DOWN", GameAction.CameraDown);
+                    KeyRow("CAMERA LEFT", GameAction.CameraLeft);
+                    KeyRow("CAMERA RIGHT", GameAction.CameraRight);
                     Info("MOVE / ATTACK", "RIGHT CLICK");
-                    Info("ABILITIES", "Q  W  E  R");
                     Info("CONFIRM / CANCEL TARGET", "LEFT CLICK  /  RIGHT CLICK");
-                    Info("ATTACK MOVE", "A + LEFT CLICK");
-                    Info("STOP  /  HOLD POSITION", "S  /  H");
-                    Info("CENTER CAMERA ON HERO", "SPACE");
-                    Info("MOVE CAMERA", "ARROWS  ·  SCREEN EDGE  ·  MIDDLE MOUSE");
+                    Info("LEARN ABILITY", "CTRL + ABILITY KEY");
+                    Info("PING ON MINIMAP", "ALT + LEFT CLICK");
+                    Info("MOVE CAMERA", "SCREEN EDGE  ·  MIDDLE MOUSE");
                     Info("ZOOM", "MOUSE WHEEL");
                     Info("PAUSE MENU", "ESC");
                     break;
@@ -175,6 +195,71 @@ namespace LastStand.UI
                 slider.SetValueWithoutNotify(get());
                 valueText.SetText(format(get()));
             });
+        }
+
+        /// <summary>Строка переназначения: клик — «нажмите клавишу», Esc или клик мышью — отмена.</summary>
+        private void KeyRow(string label, GameAction action)
+        {
+            GameObject row = Row(keyTemplate, label);
+            var button = Find<Button>(row, "Bind");
+            var text = button.GetComponentInChildren<TMP_Text>();
+            button.onClick.AddListener(() =>
+            {
+                Click();
+                StartCapture(action);
+            });
+            refreshers.Add(() =>
+            {
+                bool waiting = capturing == action;
+                text.SetText(waiting ? "PRESS A KEY  ·  ESC" : KeyBindings.Label(action));
+                if (theme != null) text.color = waiting ? theme.goldLight : theme.cream;
+            });
+        }
+
+        private void StartCapture(GameAction action)
+        {
+            capturing = action;
+            captureFrame = Time.frameCount;
+            // Снимаем выделение с кнопки, иначе Space/Enter «нажмут» её снова сразу после назначения.
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+            KeyBindings.BeginCapture();
+            Refresh();
+        }
+
+        private void StopCapture()
+        {
+            if (capturing == null) return;
+            capturing = null;
+            KeyBindings.EndCapture();
+            Refresh();
+        }
+
+        private void Update()
+        {
+            if (capturing == null)
+                return;
+            Keyboard kb = Keyboard.current;
+            Mouse mouse = Mouse.current;
+            if (kb != null && kb.escapeKey.wasPressedThisFrame)
+            {
+                StopCapture();
+                return;
+            }
+            // Клик мышью мимо — отмена (клик по другой строке тут же начнёт её назначение).
+            if (mouse != null && Time.frameCount != captureFrame &&
+                (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame))
+            {
+                StopCapture();
+                return;
+            }
+            Key key = KeyBindings.PollPressedKey();
+            if (key == Key.None)
+                return;
+            GameAction action = capturing.Value;
+            StopCapture();
+            KeyBindings.Set(action, key);
+            Click();
         }
 
         private void Info(string label, string value)

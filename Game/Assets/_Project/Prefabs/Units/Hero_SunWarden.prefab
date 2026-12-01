@@ -77,6 +77,7 @@ MonoBehaviour:
     acquisitionRange: 8
     visionRange: 14
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   radius: 0.5
   barHeight: 3.2

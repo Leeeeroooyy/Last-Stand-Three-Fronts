@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 
 namespace LastStand.Core
 {
@@ -16,7 +17,9 @@ namespace LastStand.Core
         public enum DisplayMode { Fullscreen = 0, Borderless = 1, Windowed = 2 }
 
         public static readonly int[] FrameLimits = { 30, 60, 120, 144, 0 };
-        public static readonly int[] MsaaLevels = { 1, 2, 4, 8 };
+        /// <summary>Сглаживание — только пост-обработкой на камере (MSAA выключен: на фоне SMAA почти незаметен и дорог).</summary>
+        public enum AaMode { Off = 0, Fxaa = 1, Smaa = 2, Taa = 3 }
+        public static readonly string[] AaNames = { "OFF", "FXAA", "SMAA", "TAA" };
         public static readonly string[] ShadowNames = { "OFF", "LOW", "MEDIUM", "HIGH" };
         // Камера на максимальном отдалении видит землю примерно на 90 м — тени должны доходить до края экрана.
         private static readonly float[] ShadowDistances = { 0f, 60f, 100f, 140f };
@@ -40,6 +43,9 @@ namespace LastStand.Core
 
         public static void Save() => PlayerPrefs.Save();
 
+        /// <summary>Для настроек, которые хранятся вне этого класса (переназначение клавиш).</summary>
+        internal static void NotifyChanged() => Changed?.Invoke();
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
@@ -55,6 +61,8 @@ namespace LastStand.Core
             AudioListener.volume = MasterVolume;
             ApplyFrameRate();
             ApplyPipeline();
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
 #if UNITY_EDITOR
             Application.quitting += RestorePipeline;
 #endif
@@ -65,13 +73,15 @@ namespace LastStand.Core
         {
             foreach (string key in new[]
                      {
-                         "quality", "vsync", "fps", "scale", "msaa", "shadows", "master", "effects", "ui",
+                         "quality", "vsync", "fps", "scale", "aa", "msaa", "shadows", "master", "effects", "ui",
                          "autoattack", "quickcast", "edgepan", "camspeed", "uiscale", "showfps"
                      })
                 PlayerPrefs.DeleteKey(Prefix + key);
+            KeyBindings.ResetAll();
             AudioListener.volume = MasterVolume;
             ApplyFrameRate();
             ApplyPipeline();
+            ApplyCameraAntiAliasing();
             Changed?.Invoke();
         }
 
@@ -162,11 +172,10 @@ namespace LastStand.Core
             set { Set("scale", Mathf.Clamp(value, 0.5f, 1f)); ApplyPipeline(); }
         }
 
-        /// <summary>Индекс в MsaaLevels.</summary>
-        public static int AntiAliasing
+        public static AaMode AntiAliasing
         {
-            get => Mathf.Clamp(GetI("msaa", 2), 0, MsaaLevels.Length - 1);
-            set { Set("msaa", Mathf.Clamp(value, 0, MsaaLevels.Length - 1)); ApplyPipeline(); }
+            get => (AaMode)Mathf.Clamp(GetI("aa", (int)AaMode.Smaa), 0, AaNames.Length - 1);
+            set { Set("aa", Mathf.Clamp((int)value, 0, AaNames.Length - 1)); ApplyCameraAntiAliasing(); }
         }
 
         /// <summary>Индекс в ShadowNames (0 — без теней).</summary>
@@ -208,9 +217,42 @@ namespace LastStand.Core
                     Msaa = urp.msaaSampleCount, Resolution = urp.mainLightShadowmapResolution
                 };
             urp.renderScale = RenderScale;
-            urp.msaaSampleCount = MsaaLevels[AntiAliasing];
+            urp.msaaSampleCount = 1;
             urp.shadowDistance = ShadowDistances[Shadows];
             urp.mainLightShadowmapResolution = ShadowResolutions[Mathf.Max(0, Shadows)];
+        }
+
+        /// <summary>
+        /// Режим сглаживания основной камеры. Камеры без пост-обработки (миникарта, меню) не трогаем.
+        /// Вызывается при загрузке сцены и при смене настройки.
+        /// </summary>
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode) => ApplyCameraAntiAliasing();
+
+        public static void ApplyCameraAntiAliasing()
+        {
+            Camera cam = Camera.main;
+            if (cam == null || !cam.TryGetComponent(out UniversalAdditionalCameraData data) || !data.renderPostProcessing)
+                return;
+            switch (AntiAliasing)
+            {
+                case AaMode.Fxaa:
+                    data.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                    break;
+                case AaMode.Smaa:
+                    data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                    data.antialiasingQuality = AntialiasingQuality.Medium;
+                    break;
+                case AaMode.Taa:
+                    data.antialiasing = AntialiasingMode.TemporalAntiAliasing;
+                    ref TemporalAA.Settings taa = ref data.taaSettings;
+                    taa.quality = TemporalAAQuality.High;
+                    taa.contrastAdaptiveSharpening = 0.35f; // возвращает чёткость, которую съедает накопление кадров
+                    data.resetHistory = true;
+                    break;
+                default:
+                    data.antialiasing = AntialiasingMode.None;
+                    break;
+            }
         }
 
 #if UNITY_EDITOR

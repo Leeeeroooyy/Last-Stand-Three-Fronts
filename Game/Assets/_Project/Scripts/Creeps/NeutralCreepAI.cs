@@ -22,9 +22,13 @@ namespace LastStand.Creeps
         private Unit target;
         private bool returning;
         private float nextThink;
+        private float holdUntil;
 
         public Unit Target => target;
         public bool IsReturning => returning;
+
+        /// <summary>Не двигаться и не атаковать указанное время (замах способности, см. NeutralAbilities).</summary>
+        public void Hold(float seconds) => holdUntil = Mathf.Max(holdUntil, Time.time + seconds);
 
         private void Awake()
         {
@@ -71,7 +75,7 @@ namespace LastStand.Creeps
 
         private void Update()
         {
-            if (!unit.IsAlive)
+            if (!unit.IsAlive || Time.time < holdUntil)
                 return;
 
             if (Time.time >= nextThink)
@@ -86,7 +90,12 @@ namespace LastStand.Creeps
                 if (status == AttackStatus.OutOfRange)
                     motor.MoveTo(attack.ApproachPoint(target), 0.05f);
                 else if (status == AttackStatus.NoTarget)
-                    target = null;
+                {
+                    // Цель погибла: следующая угроза рядом с лагерем, иначе — домой (без этого крип оставался на месте боя).
+                    target = camp != null ? camp.FindThreat(unit) : null;
+                    if (target == null)
+                        returning = true;
+                }
                 return;
             }
 

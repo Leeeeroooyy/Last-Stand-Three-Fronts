@@ -16,8 +16,8 @@ MonoBehaviour:
   title: the Chorus Warden
   role: 2
   lore: 'A warden of the Dawn whose battle hymns change with his stance: a call to strike, a song to endure, a rhythm to march.'
-  portrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
-  cardPortrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
+  portrait: {fileID: 21300000, guid: 40f779941f029d74d847156fcc8adc4b, type: 3}
+  cardPortrait: {fileID: 21300000, guid: 7eef6d28b1d3b1b46b4aaba896f6395b, type: 3}
   accentColor: {r: 0.4, g: 0.95, b: 0.5, a: 1}
   prefab: {fileID: 6888047652589301588, guid: c5ad6077c27fb6741b7feb9c4e077a06, type: 3}
   stats:
@@ -40,6 +40,7 @@ MonoBehaviour:
     acquisitionRange: 7
     visionRange: 14
     goldBounty: 0
+    goldBountyMax: 0
     xpBounty: 0
   growth:
     health: 95

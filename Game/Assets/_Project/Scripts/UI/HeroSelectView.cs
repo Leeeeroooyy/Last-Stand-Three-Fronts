@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using LastStand.Abilities;
 using LastStand.Audio;
+using LastStand.Core;
 using LastStand.Heroes;
 using LastStand.Match;
 using TMPro;
@@ -60,6 +61,24 @@ namespace LastStand.UI
             foreach (HeroRoster.Entry e in roster.heroes)
                 if (e.Available) { first = e; break; }
             Select(first ?? (roster.heroes.Length > 0 ? roster.heroes[0] : null), silent: true);
+        }
+
+        private void OnEnable()
+        {
+            GameSettings.Changed += RefreshHotkeys;
+            RefreshHotkeys();
+        }
+
+        private void OnDisable() => GameSettings.Changed -= RefreshHotkeys;
+
+        private void RefreshHotkeys()
+        {
+            for (int i = 0; i < abilityButtons.Length; i++)
+            {
+                Transform key = abilityButtons[i].transform.Find("Key");
+                if (key != null && key.TryGetComponent(out TMP_Text text))
+                    text.SetText(HeroAbilities.Hotkey(i));
+            }
         }
 
         private void BuildCards()
@@ -133,7 +152,7 @@ namespace LastStand.UI
                 abilityText.SetText(string.Empty);
                 return;
             }
-            abilityName.SetText($"{def.displayName.ToUpperInvariant()}  <size=70%><color=#B9A27A>[{HeroAbilities.Hotkeys[slot]}]</color></size>");
+            abilityName.SetText($"{def.displayName.ToUpperInvariant()}  <size=70%><color=#B9A27A>[{HeroAbilities.Hotkey(slot)}]</color></size>");
             abilityText.SetText(def.GetTooltip(1));
         }
 

@@ -143,7 +143,8 @@ namespace LastStand.Creeps
             for (int i = 0; i < creeps.Length; i++)
             {
                 NeutralCreepSpec spec = creeps[i];
-                GameObject prefab = PrefabFor(spec.model);
+                bool ownModel = spec.prefab != null;
+                GameObject prefab = ownModel ? spec.prefab : PrefabFor(spec.model);
                 if (prefab == null)
                     continue;
 
@@ -173,7 +174,9 @@ namespace LastStand.Creeps
                 unit.Setup(spec.name, UnitKind.Creep, TeamSide.Neutral, spec.stats, radius, barHeight);
                 if (!Mathf.Approximately(spec.scale, 1f))
                     go.transform.localScale *= spec.scale;
-                Tint(go, settings.tint);
+                // Своя модель уже раскрашена; модель линии перекрашиваем, чтобы отличать от крипов линий.
+                if (!ownModel)
+                    Tint(go, spec.tint.a > 0f ? spec.tint : settings.tint);
 
                 var motor = go.GetComponent<UnitMotor>();
                 if (motor != null) motor.EnsureOnNavMesh();
@@ -184,6 +187,8 @@ namespace LastStand.Creeps
 
                 var ai = go.AddComponent<NeutralCreepAI>();
                 ai.Setup(camp, go.transform.position, lookPoint);
+                if (spec.abilities != null && spec.abilities.Length > 0)
+                    go.AddComponent<NeutralAbilities>().Setup(camp, spec.abilities);
                 camp.Members.Add(unit);
             }
         }

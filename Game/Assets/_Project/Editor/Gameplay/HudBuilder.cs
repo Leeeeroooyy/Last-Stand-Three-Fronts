@@ -53,6 +53,8 @@ namespace LastStand.EditorTools.Gameplay
             b.WorldBarPrefab = b.BuildWorldBar();
             b.HudPrefab = b.BuildHud();
             b.MainMenuPrefab = b.BuildMainMenu();
+            BrandingBuilder.EnsureEmblemImport();
+            b.LoadingPrefab = b.BuildLoadingScreen();
             return b;
         }
 
@@ -524,7 +526,7 @@ namespace LastStand.EditorTools.Gameplay
             return view;
         }
 
-        private static string HeroAbilitiesHotkey(int i) => LastStand.Abilities.HeroAbilities.Hotkeys[i];
+        private static string HeroAbilitiesHotkey(int i) => LastStand.Abilities.HeroAbilities.Hotkey(i);
 
         private void BuildTooltip(Transform root)
         {

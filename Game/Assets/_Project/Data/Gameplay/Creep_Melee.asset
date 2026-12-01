@@ -35,7 +35,8 @@ MonoBehaviour:
     turnRate: 720
     acquisitionRange: 7.5
     visionRange: 12
-    goldBounty: 40
+    goldBounty: 33
+    goldBountyMax: 40
     xpBounty: 57
   bodyRadius: 0.45
   barHeight: 2.3

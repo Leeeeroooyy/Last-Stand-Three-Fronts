@@ -1,6 +1,6 @@
 # Сторонние ассеты
 
-Все ассеты ниже — **CC0** (общественное достояние): можно использовать в любых проектах, указывать авторов не обязательно, но мы указываем. Тексты лицензий лежат рядом с файлами в `Game/Assets/ThirdParty`.
+Все ассеты ниже — **CC0** (общественное достояние): можно использовать в любых проектах, указывать авторов не обязательно, но мы указываем. Исключение — иконки предметов с game-icons.net: лицензия **CC BY 3.0**, авторов указывать обязательно (они перечислены здесь и в титрах игры). Тексты лицензий лежат рядом с файлами в `Game/Assets/ThirdParty`.
 
 | Ассет | Автор | Что используется | Источник |
 |---|---|---|---|
@@ -10,5 +10,6 @@
 | Tower Defense Kit | Kenney | Башни | [kenney.nl](https://kenney.nl/assets/tower-defense-kit) |
 | Impact Sounds | Kenney | Удары, попадания, смерти, разрушение построек, шаги | [kenney.nl](https://kenney.nl/assets/impact-sounds) |
 | RPG Audio | Kenney | Звуки способностей и интерфейса | [kenney.nl](https://kenney.nl/assets/rpg-audio) |
+| Иконки предметов (14 шт.) | Lorc, Delapouite, Willdabeast, Zeromancer | Иконки магазина и инвентаря (`Art/UI/Items`) | [game-icons.net](https://game-icons.net) — **CC BY 3.0**, указание авторов обязательно |
 
 Кроме того, скачаны, но пока не подключены (лежат в `_AssetSources`, в репозиторий не попадают): KayKit Rogue и Skeleton Minion, Quaternius Universal Animation Library 1 и 2, Kenney Castle Kit.

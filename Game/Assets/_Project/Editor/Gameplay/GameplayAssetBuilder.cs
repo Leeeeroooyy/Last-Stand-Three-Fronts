@@ -122,6 +122,7 @@ namespace LastStand.EditorTools.Gameplay
 
                 // Cantor: свой префаб на пересозданном AC_Barbarian и место в списке героев (вместо заготовки Lyra).
                 CantorBuilder.Build();
+                BrandingBuilder.Apply();
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");
             }
             finally
@@ -285,7 +286,9 @@ namespace LastStand.EditorTools.Gameplay
             def.title = "the Sun Warden";
             def.role = HeroRole.Carry;
             def.lore = "Last knight of the Dawn order, sworn to hold the three fronts until the sun rises again.";
-            def.portrait = U.UiSprite("portrait_sun_warden.png");
+            // HUD: рендер модели без своей рамки (рамка — у карточки HUD); старый рисованный портрет — запасной.
+            Sprite hudPortrait = HeroPortraits.LoadHud("aurel");
+            def.portrait = hudPortrait != null ? hudPortrait : U.UiSprite("portrait_sun_warden.png");
             def.cardPortrait = HeroPortraits.Load("aurel");
             def.prefab = units.SunWarden;
             def.stats = new UnitStats
@@ -315,7 +318,7 @@ namespace LastStand.EditorTools.Gameplay
             {
                 maxHealth = 550f, healthRegen = 0.5f, armor = 2f, damageMin = 19f, damageMax = 23f,
                 attackRange = 1.2f, baseAttackTime = 1f, attackPoint = 0.47f, attackBackswing = 0.53f,
-                moveSpeed = 5f, turnRate = 720f, acquisitionRange = 7.5f, visionRange = 12f, goldBounty = 40, xpBounty = 57
+                moveSpeed = 5f, turnRate = 720f, acquisitionRange = 7.5f, visionRange = 12f, goldBounty = 33, goldBountyMax = 40, xpBounty = 57
             };
             melee.bodyRadius = 0.45f;
             melee.barHeight = 2.3f;
@@ -330,7 +333,7 @@ namespace LastStand.EditorTools.Gameplay
             {
                 maxHealth = 300f, healthRegen = 0.5f, armor = 0f, damageMin = 21f, damageMax = 26f,
                 attackRange = 7f, baseAttackTime = 1f, attackPoint = 0.5f, attackBackswing = 0.67f, projectileSpeed = 14f,
-                moveSpeed = 5f, turnRate = 720f, acquisitionRange = 8f, visionRange = 12f, goldBounty = 50, xpBounty = 69
+                moveSpeed = 5f, turnRate = 720f, acquisitionRange = 8f, visionRange = 12f, goldBounty = 50, goldBountyMax = 57, xpBounty = 69
             };
             ranged.bodyRadius = 0.45f;
             ranged.barHeight = 2.3f;
@@ -365,11 +368,44 @@ namespace LastStand.EditorTools.Gameplay
             config.fountainHealPercent = 6f;
             config.fountainManaPercent = 6f;
             config.fountainDamagePerSecond = 300f;
+            // Лесные лагеря: 4 типа крипов со способностями (эффекты — из VfxFactory).
+            config.neutrals = new LastStand.Creeps.NeutralSettings
+            {
+                campTypes = LastStand.Creeps.NeutralSettings.DefaultCampTypes(new LastStand.Creeps.NeutralVfx
+                {
+                    Stun = vfx.Stun, Burn = vfx.Burn, Heal = vfx.NeutralHeal, Spores = vfx.SporeCloud,
+                    SpikeBurst = vfx.SpikeBurst, StompImpact = vfx.LeapLand, StompTelegraph = vfx.LeapTakeoff
+                })
+            };
             config.structureDestroyedVfx = vfx.StructureDestroyed;
             config.unitDeathVfx = vfx.UnitDeath;
+            config.goldDropVfx = vfx.GoldDrop;
             config.audio = BuildAudioLibrary();
+            AssignItemIcons(config.economy);
             EditorUtility.SetDirty(config);
             return config;
+        }
+
+        // ================= Магазин =================
+
+        public const string ItemIconsDir = U.Root + "/Art/UI/Items";
+
+        /// <summary>
+        /// Иконки предметов магазина: Art/UI/Items/item_{id}.png (game-icons.net, CC BY 3.0 — авторы в CREDITS.md).
+        /// Предмет без файла остаётся без иконки — в слоте показывается короткая подпись.
+        /// </summary>
+        private static void AssignItemIcons(LastStand.Economy.EconomySettings economy)
+        {
+            if (economy == null || economy.shopItems == null)
+                return;
+            foreach (LastStand.Economy.ItemData item in economy.shopItems)
+            {
+                if (item == null) continue;
+                string path = $"{ItemIconsDir}/item_{item.id}.png";
+                if (AssetDatabase.LoadAssetAtPath<Texture2D>(path) == null) continue;
+                HeroPortraits.ImportSprite(path, 256);
+                item.icon = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            }
         }
 
         // ================= Выбор героя =================
@@ -401,6 +437,9 @@ namespace LastStand.EditorTools.Gameplay
         // ================= Звук =================
 
         /// <summary>Наборы звуков из Kenney Impact Sounds и RPG Audio (CC0). Без папки ThirdParty звука нет.</summary>
+        /// <summary>Звон монет — сгенерирован процедурно (свой, без лицензий).</summary>
+        public const string GoldSoundPath = U.Root + "/Art/Audio/sfx_gold_coins.wav";
+
         private static AudioLibrary BuildAudioLibrary()
         {
             if (!ThirdPartyArt.HasAudio)
@@ -415,6 +454,8 @@ namespace LastStand.EditorTools.Gameplay
             lib.footstep = Clips("footstep_grass_");
             lib.uiClick = Clips("metalClick");
             lib.uiError = Clips("metalLatch");
+            var coins = AssetDatabase.LoadAssetAtPath<AudioClip>(GoldSoundPath);
+            lib.goldGain = coins != null ? new[] { coins } : null;
             EditorUtility.SetDirty(lib);
             return lib;
         }

@@ -65,7 +65,7 @@ namespace LastStand.UI
         private void Update()
         {
             Keyboard kb = Keyboard.current;
-            if (kb == null || loading)
+            if (kb == null || loading || KeyBindings.BlocksInput)
                 return;
             if (kb.escapeKey.wasPressedThisFrame && current != mainGroup)
                 Open(mainGroup);
@@ -149,6 +149,9 @@ namespace LastStand.UI
         private IEnumerator LoadMatch()
         {
             current.interactable = false;
+            // Экран загрузки сам закрывает меню, грузит карту и ждёт готовности матча.
+            if (LoadingScreen.Load(SceneNames.Map))
+                yield break;
             yield return FadeTo(1f, 0.5f);
             AsyncOperation op = SceneManager.LoadSceneAsync(SceneNames.Map);
             if (op == null)

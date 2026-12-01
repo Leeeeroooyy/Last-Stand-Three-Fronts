@@ -21,6 +21,8 @@ namespace LastStand.Audio
 
         [Header("Интерфейс")]
         public AudioClip[] uiClick;
+        [Tooltip("Золото за добивание (слышит только тот, кто получил).")]
+        public AudioClip[] goldGain;
         public AudioClip[] uiError;
     }
 }

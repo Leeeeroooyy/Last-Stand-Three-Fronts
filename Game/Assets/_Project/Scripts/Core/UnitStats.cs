@@ -45,13 +45,20 @@ namespace LastStand.Core
         public float acquisitionRange = 8f;
         public float visionRange = 14f;
 
-        [Header("Награда (этап 2)")]
+        [Header("Награда")]
+        [Tooltip("Золото тому, кто добил. Если задан goldBountyMax — минимум случайного диапазона.")]
         public int goldBounty;
+        [Tooltip("Максимум случайной награды (включительно). 0 или меньше goldBounty — награда фиксированная.")]
+        public int goldBountyMax;
         public int xpBounty;
 
         public bool IsRanged => projectileSpeed > 0f;
 
         public UnitStats Clone() => (UnitStats)MemberwiseClone();
+
+        /// <summary>Награда за добивание: случайное число в [goldBounty; goldBountyMax] или фиксированное goldBounty.</summary>
+        public int RollGoldBounty() =>
+            goldBountyMax > goldBounty ? UnityEngine.Random.Range(goldBounty, goldBountyMax + 1) : goldBounty;
 
         /// <summary>Копия с умноженными здоровьем и уроном (усиленные крипы).</summary>
         public UnitStats Scaled(float healthMultiplier, float damageMultiplier)

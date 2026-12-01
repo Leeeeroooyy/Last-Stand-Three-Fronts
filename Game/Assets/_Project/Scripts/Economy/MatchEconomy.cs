@@ -49,7 +49,11 @@ namespace LastStand.Economy
                 int level = victimProgress != null ? victimProgress.Level : 1;
                 HeroProgression killerHero = HeroKiller(victim, killer);
                 if (killerHero != null)
-                    killerHero.AddGold(settings.heroKillGoldBase + settings.heroKillGoldPerLevel * level, victim.Position);
+                {
+                    int bounty = settings.heroKillGoldBase + settings.heroKillGoldPerLevel * level;
+                    killerHero.AddGold(bounty, victim.Position);
+                    GoldDrop.Play(victim, killerHero.Unit, bounty);
+                }
                 ShareXp(victim, settings.heroKillXpBase + settings.heroKillXpPerLevel * level);
                 return;
             }
@@ -70,7 +74,11 @@ namespace LastStand.Economy
             // Крипы линий и нейтралы: золото — тому герою, кто добил; опыт — всем вражеским героям рядом.
             HeroProgression lastHitter = HeroKiller(victim, killer);
             if (lastHitter != null)
-                lastHitter.AddGold(victim.BaseStats.goldBounty, victim.Position);
+            {
+                int bounty = victim.BaseStats.RollGoldBounty();
+                lastHitter.AddGold(bounty, victim.Position);
+                GoldDrop.Play(victim, lastHitter.Unit, bounty);
+            }
             ShareXp(victim, victim.BaseStats.xpBounty);
         }
 
