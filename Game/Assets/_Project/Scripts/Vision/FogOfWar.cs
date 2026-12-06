@@ -325,7 +325,7 @@ namespace LastStand.Vision
                 UnitStats stats = u.BaseStats;
                 if (grid == null || stats == null || stats.visionRange <= 0f)
                     continue;
-                grid.StampDisc(u.Position, stats.visionRange);
+                grid.StampDisc(u.Position, WeatherEffects.VisionRange(u, stats.visionRange));
             }
             dawnGrid.MergeExplored();
             duskGrid.MergeExplored();

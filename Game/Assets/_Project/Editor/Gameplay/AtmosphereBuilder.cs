@@ -23,7 +23,7 @@ namespace LastStand.EditorTools.Gameplay
     /// Меню: Last Stand ▸ Art ▸ Apply Atmosphere. Также вызывается из Build All / Setup Scene Only и генератора карты.
     /// Идемпотентно: пересоздаёт только узел «--- Atmosphere ---».
     /// </summary>
-    public static class AtmosphereBuilder
+    public static partial class AtmosphereBuilder
     {
         private const string RootName = "--- Atmosphere ---";
         private const string LightName = "Glow Light";
@@ -115,7 +115,8 @@ namespace LastStand.EditorTools.Gameplay
             ParticleSystem wisps = DuskWisps(ambient, motes);
             ParticleSystem duskMist = DuskMist(ambient, mist);
 
-            BuildSunShafts(Child(root, "Sun Shafts"), shaft);
+            Transform shafts = Child(root, "Sun Shafts");
+            BuildSunShafts(shafts, shaft);
             Transform accents = Child(root, "Faction Lights");
             BuildFactionLights(accents);
             EnsureStructureLights();
@@ -133,6 +134,8 @@ namespace LastStand.EditorTools.Gameplay
             WriteLook(so.FindProperty("dawn"), DawnLook);
             WriteLook(so.FindProperty("dusk"), DuskLook);
             so.ApplyModifiedPropertiesWithoutUndo();
+
+            BuildWeather(root, ambient, shafts, atmo, duskVolume.priority + 10f);
 
             // В редакторе сцена выглядит как сторона Рассвета (стартовая база игрока).
             FactionAtmosphere.Look look = DawnLook;

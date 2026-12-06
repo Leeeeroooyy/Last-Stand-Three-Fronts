@@ -56,6 +56,11 @@ namespace LastStand.Core
         }
 
         // ---------- Свойства ----------
+        /// <summary>Номер юнита в матче (выдаёт UnitRegistry; 0 — ещё не зарегистрирован).</summary>
+        public int Id { get; private set; }
+
+        internal void AssignId(int id) => Id = id;
+
         public string DisplayName => displayName;
         public UnitKind Kind => kind;
         public TeamSide Team => team;
@@ -187,6 +192,9 @@ namespace LastStand.Core
                 return 0f;
 
             float amount = info.Amount;
+            // Дождь и гроза ослабляют огонь.
+            if (info.Element == Element.Fire)
+                amount *= WeatherEffects.FireDamageMultiplier;
             switch (info.Type)
             {
                 case DamageType.Physical:
@@ -435,12 +443,14 @@ namespace LastStand.Core
             ManaRegen = baseStats.manaRegen + bonus.manaRegen;
             MagicResist = 1f - (1f - baseStats.magicResist) * (1f - Mathf.Clamp01(bonus.magicResist));
             States = states;
-            MoveSpeed = Mathf.Max(1f, baseStats.moveSpeed * (1f + (speedPercent + bonus.moveSpeedPercent + slowest) / 100f));
+            // Погода (дождь) замедляет всех одинаково — отдельным слагаемым, не как «сильнейшее замедление».
+            MoveSpeed = Mathf.Max(1f, baseStats.moveSpeed *
+                (1f + (speedPercent + bonus.moveSpeedPercent + slowest + WeatherEffects.MoveSpeedPercent) / 100f));
         }
 
         /// <summary>Случайный урон атаки с учётом бонусов.</summary>
         public float RollAttackDamage() =>
-            (UnityEngine.Random.Range(baseStats.damageMin, baseStats.damageMax) + BonusDamage) * DamageMultiplier;
+            (MatchRandom.Range(baseStats.damageMin, baseStats.damageMax) + BonusDamage) * DamageMultiplier;
 
 #if UNITY_EDITOR
         private void OnDrawGizmosSelected()

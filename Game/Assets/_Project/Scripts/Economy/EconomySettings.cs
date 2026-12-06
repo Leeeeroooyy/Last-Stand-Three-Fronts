@@ -49,6 +49,19 @@ namespace LastStand.Economy
         public float sellRefund = 0.5f;
         public List<ItemData> shopItems = DefaultItems();
 
+        [Header("Свиток телепортации (отдельный слот, клавиша T)")]
+        public int startingTeleportScrolls = 1;
+        public int maxTeleportScrolls = 3;
+        [Tooltip("Время канала перед телепортом, с.")]
+        public float teleportChannel = 3f;
+        [Tooltip("Перезарядка после телепорта, с.")]
+        public float teleportCooldown = 80f;
+        public GameObject teleportChannelVfx;
+        public GameObject teleportDestinationVfx;
+        public GameObject teleportArriveVfx;
+        [Tooltip("Метка над союзными башнями во время выбора точки.")]
+        public GameObject teleportMarkerVfx;
+
         public int MaxLevel => xpToLevel != null && xpToLevel.Length > 0 ? xpToLevel.Length : 1;
 
         /// <summary>Суммарный опыт, нужный для уровня level (с 1).</summary>
@@ -68,9 +81,20 @@ namespace LastStand.Economy
         }
 
         /// <summary>Стартовый ассортимент. Названия и числа — заготовка для балансировки.</summary>
+        public const string TeleportScrollId = "tp_scroll";
+
+        public static ItemData TeleportScrollItem() => new ItemData
+        {
+            id = TeleportScrollId, displayName = "Town Portal Scroll", shortName = "TP", category = ItemCategory.Consumable,
+            cost = 90, teleportScroll = true,
+            description = "Channel for 3 s, then teleport to the allied tower closest to the chosen point (or the fountain). " +
+                          "Kept in its own slot (T), up to 3. Any order interrupts the channel."
+        };
+
         public static List<ItemData> DefaultItems() => new List<ItemData>
         {
             // ---- Расходники ----
+            TeleportScrollItem(),
             new ItemData
             {
                 id = "healing_draught", displayName = "Healing Draught", shortName = "Heal", category = ItemCategory.Consumable,

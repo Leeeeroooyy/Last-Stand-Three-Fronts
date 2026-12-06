@@ -170,7 +170,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LastStand.Creeps.CreepAI
   leashDistance: 10
   heroAggroRadius: 7
-  heroAggroDuration: 2.5
+  heroAggroDuration: 2.3
   waypointReach: 2.5
 --- !u!114 &2458536865215448779
 MonoBehaviour:

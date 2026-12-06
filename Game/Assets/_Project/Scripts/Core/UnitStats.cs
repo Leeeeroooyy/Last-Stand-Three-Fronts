@@ -58,7 +58,7 @@ namespace LastStand.Core
 
         /// <summary>Награда за добивание: случайное число в [goldBounty; goldBountyMax] или фиксированное goldBounty.</summary>
         public int RollGoldBounty() =>
-            goldBountyMax > goldBounty ? UnityEngine.Random.Range(goldBounty, goldBountyMax + 1) : goldBounty;
+            goldBountyMax > goldBounty ? MatchRandom.Range(goldBounty, goldBountyMax + 1) : goldBounty;
 
         /// <summary>Копия с умноженными здоровьем и уроном (усиленные крипы).</summary>
         public UnitStats Scaled(float healthMultiplier, float damageMultiplier)

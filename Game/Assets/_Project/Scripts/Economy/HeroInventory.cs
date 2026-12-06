@@ -50,6 +50,30 @@ namespace LastStand.Economy
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Message = null;
 
+        /// <summary>Показать игроку сообщение магазина (интерфейс проверил покупку заранее и нашёл ошибку).</summary>
+        public static void Notify(HeroInventory source, string message)
+        {
+            if (!string.IsNullOrEmpty(message))
+                Message?.Invoke(source, message);
+        }
+
+        /// <summary>Почему нельзя продать предмет из слота (null — можно).</summary>
+        public string SellError(int index)
+        {
+            if (index < 0 || index >= SlotCount || slots[index].IsEmpty) return "Nothing to sell";
+            if (!InShopRange) return "Go to your shop or fountain to sell";
+            return null;
+        }
+
+        /// <summary>Почему нельзя использовать предмет из слота (null — можно).</summary>
+        public string UseError(int index)
+        {
+            if (index < 0 || index >= SlotCount || slots[index].IsEmpty) return "Empty slot";
+            if (!slots[index].Item.IsConsumable) return "This item has no active use";
+            if (!unit.IsAlive) return "Your hero is dead";
+            return null;
+        }
+
         private void Awake()
         {
             unit = GetComponent<Unit>();
@@ -93,6 +117,8 @@ namespace LastStand.Economy
 
         public bool HasFreeSlot(ItemData item)
         {
+            if (item != null && item.teleportScroll)
+                return true;
             for (int i = 0; i < SlotCount; i++)
                 if (slots[i].IsEmpty || (item != null && item.IsConsumable && slots[i].Item == item))
                     return true;
@@ -106,6 +132,12 @@ namespace LastStand.Economy
             if (!InShopRange) return "Go to your shop or fountain to buy";
             if (progression.Gold < item.cost) return "Not enough gold";
             if (!HasFreeSlot(item)) return "Inventory is full";
+            if (item.teleportScroll)
+            {
+                var tp = GetComponent<LastStand.Heroes.HeroTeleport>();
+                if (tp == null) return "This hero can't use scrolls";
+                return tp.AddError();
+            }
             return null;
         }
 
@@ -119,6 +151,14 @@ namespace LastStand.Economy
             }
             if (!progression.TrySpendGold(item.cost))
                 return false;
+
+            // Свиток телепортации — в свой слот.
+            if (item.teleportScroll)
+            {
+                GetComponent<LastStand.Heroes.HeroTeleport>().AddCharges(Mathf.Max(1, item.chargesPerPurchase));
+                Changed?.Invoke(this);
+                return true;
+            }
 
             int charges = Mathf.Max(1, item.chargesPerPurchase);
             int index = -1;

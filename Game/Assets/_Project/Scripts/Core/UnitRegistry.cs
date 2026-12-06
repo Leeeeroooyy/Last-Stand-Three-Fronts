@@ -12,6 +12,8 @@ namespace LastStand.Core
     public static class UnitRegistry
     {
         private static readonly List<Unit> units = new List<Unit>(128);
+        private static readonly Dictionary<int, Unit> byId = new Dictionary<int, Unit>(256);
+        private static int nextId = 1;
 
         public static IReadOnlyList<Unit> All => units;
 
@@ -22,6 +24,10 @@ namespace LastStand.Core
         {
             if (units.Contains(unit))
                 return;
+            // Постоянный номер юнита на весь матч: по нему приказы ссылаются на цели (в сети — тоже).
+            if (unit.Id == 0)
+                unit.AssignId(nextId++);
+            byId[unit.Id] = unit;
             units.Add(unit);
             Registered?.Invoke(unit);
         }
@@ -29,16 +35,25 @@ namespace LastStand.Core
         internal static void Unregister(Unit unit)
         {
             if (units.Remove(unit))
+            {
+                if (byId.TryGetValue(unit.Id, out Unit known) && known == unit)
+                    byId.Remove(unit.Id);
                 Unregistered?.Invoke(unit);
+            }
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             units.Clear();
+            byId.Clear();
+            nextId = 1;
             Registered = null;
             Unregistered = null;
         }
+
+        /// <summary>Юнит по номеру (null — нет такого или он уже не на карте).</summary>
+        public static Unit Find(int id) => id != 0 && byId.TryGetValue(id, out Unit u) && u != null ? u : null;
 
         /// <summary>Ближайший живой юнит по фильтру команды в радиусе (от края до края).</summary>
         /// <param name="includeNeutrals">

@@ -59,11 +59,22 @@ namespace LastStand.Match
             if (neutrals == null) neutrals = gameObject.AddComponent<NeutralCampManager>();
             neutrals.Initialize(config);
 
+            var weather = GetComponent<WeatherSystem>();
+            if (weather == null) weather = gameObject.AddComponent<WeatherSystem>();
+            weather.Initialize(config.weather);
+
+            // Участник за этим компьютером. В сети здесь появятся игроки подключений и боты.
+            MatchPlayer local = match.AddPlayer(new MatchPlayer
+            {
+                Id = 1, Name = "Player", Team = config.playerTeam, IsLocal = true,
+                AutoAttack = GameSettings.AutoAttack
+            });
+
             var fog = GetComponent<FogOfWar>();
             if (fog == null) fog = gameObject.AddComponent<FogOfWar>();
-            fog.Initialize(config.fogOfWar, config.playerTeam);
+            fog.Initialize(config.fogOfWar, local.Team);
 
-            SpawnPlayerHero();
+            SpawnHero(local);
             EconomyHudView.Attach(config.economy);
             LastStand.UI.Minimap.MinimapView.Attach();
         }
@@ -183,7 +194,8 @@ namespace LastStand.Match
 
         // ---------- Герой игрока ----------
 
-        private void SpawnPlayerHero()
+        /// <summary>Создать героя участника у точки возрождения его команды.</summary>
+        private void SpawnHero(MatchPlayer player)
         {
             // Герой с экрана выбора, иначе — герой по умолчанию из конфига (запуск карты напрямую из редактора).
             HeroDefinition def = MatchSetup.SelectedHero != null && MatchSetup.SelectedHero.prefab != null
@@ -195,18 +207,21 @@ namespace LastStand.Match
                 return;
             }
 
-            Transform spawn = match.GetHeroSpawn(config.playerTeam);
+            Transform spawn = match.GetHeroSpawn(player.Team);
             Vector3 pos = spawn != null ? spawn.position : Vector3.zero;
             Quaternion rot = spawn != null ? spawn.rotation : Quaternion.identity;
 
             GameObject go = Instantiate(def.prefab, pos, rot);
-            go.name = $"Hero {def.heroName} (Player)";
+            go.name = $"Hero {def.heroName} ({player.Name})";
             var hero = go.GetComponent<Hero>();
-            hero.Initialize(def, config.playerTeam);
+            hero.Initialize(def, player.Team);
+            player.HeroDefinition = def;
             go.GetComponent<UnitMotor>().EnsureOnNavMesh();
 
-            match.SetPlayerHero(hero.Unit);
+            match.AssignHero(player, hero.Unit);
 
+            if (!player.IsLocal)
+                return;
             if (cameraController == null)
                 cameraController = FindAnyObjectByType<MobaCameraController>();
             if (cameraController != null)

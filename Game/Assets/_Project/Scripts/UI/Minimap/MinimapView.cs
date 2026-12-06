@@ -315,7 +315,7 @@ namespace LastStand.UI.Minimap
         {
             if (fog != null) return fog.LocalTeam;
             MatchManager match = MatchManager.Instance;
-            return match != null ? match.PlayerTeam : TeamSide.Dawn;
+            return match != null ? match.LocalTeam : TeamSide.Dawn;
         }
 
         /// <summary>
@@ -446,6 +446,13 @@ namespace LastStand.UI.Minimap
 
             if (e.button == PointerEventData.InputButton.Left)
             {
+                // Выбор точки для свитка телепортации — по миникарте, как в Dota.
+                var commander = LastStand.Controls.PlayerCommander.Instance;
+                if (commander != null && commander.IsTargetingTeleport)
+                {
+                    commander.ConfirmTeleport(world);
+                    return;
+                }
                 Keyboard kb = Keyboard.current;
                 if (kb != null && kb.altKey.isPressed)
                 {
@@ -510,7 +517,7 @@ namespace LastStand.UI.Minimap
         private void OrderMove(Vector3 world)
         {
             MatchManager match = MatchManager.Instance;
-            Unit hero = match != null ? match.PlayerHero : null;
+            Unit hero = match != null ? match.LocalHero : null;
             if (hero == null || !hero.IsAlive)
                 return;
             if (hero != orderHero)
@@ -526,7 +533,7 @@ namespace LastStand.UI.Minimap
                 world.y = ground.point.y;
             if (!NavMesh.SamplePosition(world, out NavMeshHit hit, moveSampleRadius, NavMesh.AllAreas))
                 return;
-            orderController.IssueMove(hit.position);
+            PlayerCommands.Move(hit.position);
             pings.ShowMoveMarker(hit.position, moveColor);
         }
 

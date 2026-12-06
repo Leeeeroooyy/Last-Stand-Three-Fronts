@@ -174,7 +174,7 @@ namespace LastStand.UI.Minimap
             }
 
             MatchManager match = MatchManager.Instance;
-            playerHero = match != null ? match.PlayerHero : null;
+            playerHero = match != null ? match.LocalHero : null;
 
             for (int i = 0; i < active.Count; i++)
                 TickIcon(active[i], localTeam, fog);

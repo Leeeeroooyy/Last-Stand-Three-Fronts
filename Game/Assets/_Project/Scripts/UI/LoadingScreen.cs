@@ -106,7 +106,7 @@ namespace LastStand.UI
             {
                 float t1 = Time.realtimeSinceStartup;
                 while (Time.realtimeSinceStartup - t1 < readyTimeout &&
-                       (MatchManager.Instance == null || MatchManager.Instance.PlayerHero == null))
+                       (MatchManager.Instance == null || MatchManager.Instance.LocalHero == null))
                 {
                     SetProgress(Mathf.Lerp(0.85f, 0.95f, (Time.realtimeSinceStartup - t1) / 2f));
                     yield return null;

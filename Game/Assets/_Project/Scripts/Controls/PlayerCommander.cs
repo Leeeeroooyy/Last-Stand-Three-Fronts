@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LastStand.Abilities;
 using LastStand.Audio;
 using LastStand.Core;
@@ -16,6 +17,9 @@ namespace LastStand.Controls
     /// ПКМ — идти/атаковать, Q/W/E/R — способности (ЛКМ — подтвердить, ПКМ/Esc — отмена),
     /// A + ЛКМ — атака с ходу, S — стоп, H — удерживать позицию.
     /// Клавиши физические (раскладка не важна).
+    ///
+    /// Герою ничего не приказывает напрямую: каждое действие — приказ через PlayerCommands (в сети он уйдёт
+    /// на сервер). Здесь лишь заранее проверяется, допустим ли приказ, чтобы сразу показать ошибку.
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public sealed class PlayerCommander : MonoBehaviour
@@ -24,7 +28,8 @@ namespace LastStand.Controls
         {
             Normal,
             TargetAbility,
-            AttackMove
+            AttackMove,
+            TargetTeleport
         }
 
         [SerializeField] private Camera viewCamera;
@@ -44,6 +49,13 @@ namespace LastStand.Controls
         /// <summary>Слот способности в режиме прицеливания (−1 — нет).</summary>
         public int TargetingSlot => mode == Mode.TargetAbility ? pendingSlot : -1;
 
+        /// <summary>Игрок выбирает, куда телепортироваться свитком.</summary>
+        public bool IsTargetingTeleport => mode == Mode.TargetTeleport;
+
+        private HeroTeleport teleport;
+        private readonly List<GameObject> teleportMarkers = new List<GameObject>(16);
+        private readonly List<Vector3> teleportAnchors = new List<Vector3>(16);
+
         /// <summary>Сообщение игроку (ошибки приказов).</summary>
         public event Action<string> Notify;
 
@@ -52,12 +64,14 @@ namespace LastStand.Controls
         private void Awake()
         {
             Instance = this;
+            PlayerCommandExecutor.Rejected += OnCommandRejected;
             if (viewCamera == null)
                 viewCamera = Camera.main;
         }
 
         private void OnDestroy()
         {
+            PlayerCommandExecutor.Rejected -= OnCommandRejected;
             if (Instance == this) Instance = null;
             if (controller != null) controller.OrderError -= OnOrderError;
             if (cursors != null) cursors.ResetCursor();
@@ -66,7 +80,7 @@ namespace LastStand.Controls
         private void Update()
         {
             MatchManager match = MatchManager.Instance;
-            BindHero(match != null ? match.PlayerHero : null);
+            BindHero(match != null ? match.LocalHero : null);
 
             Mouse mouse = Mouse.current;
             Keyboard keyboard = Keyboard.current;
@@ -104,6 +118,9 @@ namespace LastStand.Controls
                 case Mode.AttackMove:
                     UpdateAttackMove(mouse, ray, overUI);
                     break;
+                case Mode.TargetTeleport:
+                    UpdateTeleportTargeting(mouse, ray, overUI);
+                    break;
                 default:
                     UpdateNormal(mouse, ray, overUI);
                     break;
@@ -122,12 +139,22 @@ namespace LastStand.Controls
             hero = unit;
             controller = unit != null ? unit.GetComponent<HeroController>() : null;
             abilities = unit != null ? unit.GetComponent<HeroAbilities>() : null;
+            teleport = unit != null ? unit.GetComponent<HeroTeleport>() : null;
             if (controller != null)
                 controller.OrderError += OnOrderError;
             CancelMode();
         }
 
         private void OnOrderError(string message) => Notify?.Invoke(message);
+
+        /// <summary>Приказ этого игрока отклонён исполнителем (в сети — сервером).</summary>
+        private void OnCommandRejected(MatchPlayer player, string reason)
+        {
+            if (player == null || !player.IsLocal)
+                return;
+            Notify?.Invoke(reason);
+            GameAudio.PlayUi(error: true);
+        }
 
         // ---------- Клавиатура ----------
 
@@ -150,6 +177,13 @@ namespace LastStand.Controls
             for (int i = 0; i < HeroAbilities.SlotCount; i++)
                 if (KeyBindings.Pressed(GameAction.Ability1 + i)) AbilityKey(i, learn);
 
+            // Свиток телепортации: T — выбрать точку, T ещё раз — на базу (как в Dota).
+            if (KeyBindings.Pressed(GameAction.Teleport))
+            {
+                if (mode == Mode.TargetTeleport) ConfirmTeleport(hero.Position, toFountain: true);
+                else BeginTeleport();
+            }
+
             if (KeyBindings.Pressed(GameAction.AttackMove) && hero.IsAlive)
             {
                 mode = Mode.AttackMove;
@@ -158,12 +192,12 @@ namespace LastStand.Controls
             if (KeyBindings.Pressed(GameAction.Stop))
             {
                 CancelMode();
-                controller.IssueStop();
+                PlayerCommands.Stop();
             }
             if (KeyBindings.Pressed(GameAction.Hold))
             {
                 CancelMode();
-                controller.IssueHold();
+                PlayerCommands.Hold();
             }
         }
 
@@ -179,12 +213,14 @@ namespace LastStand.Controls
             HeroProgression progression = hero != null ? hero.GetComponent<HeroProgression>() : null;
             if (progression == null)
                 return;
-            if (progression.TryLevelAbility(slot))
+            string error = progression.LevelAbilityError(slot);
+            if (error == null)
             {
+                PlayerCommands.LearnAbility(slot);
                 GameAudio.PlayUi(error: false);
                 return;
             }
-            Notify?.Invoke(progression.LevelAbilityError(slot));
+            Notify?.Invoke(error);
             GameAudio.PlayUi(error: true);
         }
 
@@ -208,7 +244,7 @@ namespace LastStand.Controls
             if (def.targeting == AbilityTargeting.NoTarget)
             {
                 CancelMode();
-                controller.IssueCast(slot, null, hero.Position);
+                PlayerCommands.Cast(slot, null, hero.Position);
                 return;
             }
 
@@ -233,12 +269,25 @@ namespace LastStand.Controls
                 if (HoveredUnit == null || !def.IsValidTarget(hero, HoveredUnit))
                     return false;
                 CancelMode();
-                return controller.IssueCast(slot, HoveredUnit, HoveredUnit.Position);
+                PlayerCommands.Cast(slot, HoveredUnit, HoveredUnit.Position);
+                return true;
             }
             if (!TryGroundPoint(ray, out Vector3 point))
                 return false;
             CancelMode();
-            return controller.IssueCast(slot, null, point);
+            PlayerCommands.Cast(slot, null, point);
+            return true;
+        }
+
+        /// <summary>Способность можно применить прямо сейчас (иначе — сообщение игроку).</summary>
+        private bool CheckCast(int slot)
+        {
+            AbilityCastError error = abilities.CanCast(slot);
+            if (error == AbilityCastError.None)
+                return true;
+            Notify?.Invoke(HeroAbilities.ErrorText(error));
+            GameAudio.PlayUi(error: true);
+            return false;
         }
 
         private bool TargetsAllies()
@@ -254,6 +303,112 @@ namespace LastStand.Controls
             mode = Mode.Normal;
             pendingSlot = -1;
             if (indicator != null) indicator.Hide();
+            ClearTeleportMarkers();
+        }
+
+        // ---------- Свиток телепортации ----------
+
+        /// <summary>Клавиша свитка или клик по его слоту: перейти к выбору точки.</summary>
+        public void BeginTeleport()
+        {
+            if (hero == null || teleport == null)
+                return;
+            string error = teleport.UseError();
+            if (error != null)
+            {
+                Notify?.Invoke(error);
+                GameAudio.PlayUi(error: true);
+                return;
+            }
+            CancelMode();
+            mode = Mode.TargetTeleport;
+            ShowTeleportMarkers();
+            GameAudio.PlayUi(error: false);
+        }
+
+        /// <summary>Клик по карте или миникарте в режиме выбора: телепорт к ближайшей союзной постройке.</summary>
+        public bool ConfirmTeleport(Vector3 point, bool toFountain = false)
+        {
+            if (mode != Mode.TargetTeleport || teleport == null)
+                return false;
+            string error = teleport.UseError();
+            Vector3 landing = default;
+            if (error == null && !teleport.TryFindDestination(point, toFountain, out landing, out _, out _))
+                error = "No place to teleport to";
+            CancelMode();
+            if (error != null)
+            {
+                Notify?.Invoke(error);
+                GameAudio.PlayUi(error: true);
+                return true;
+            }
+            PlayerCommands.Teleport(point, toFountain);
+            if (clickMarker != null) clickMarker.Show(landing, false);
+            return true;
+        }
+
+        private void UpdateTeleportTargeting(Mouse mouse, Ray ray, bool overUI)
+        {
+            if (indicator != null) indicator.Hide();
+            bool hasPoint = TryGroundPoint(ray, out Vector3 point);
+            HighlightTeleportMarker(hasPoint ? point : hero.Position);
+
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                CancelMode();
+                UpdateNormal(mouse, ray, overUI);
+                return;
+            }
+            if (overUI || !mouse.leftButton.wasPressedThisFrame || !hasPoint)
+                return;
+            ConfirmTeleport(point);
+        }
+
+        private void ShowTeleportMarkers()
+        {
+            ClearTeleportMarkers();
+            MatchManager match = MatchManager.Instance;
+            GameObject prefab = match != null && match.Config != null ? match.Config.economy.teleportMarkerVfx : null;
+            var units = UnitRegistry.All;
+            for (int i = 0; i < units.Count; i++)
+            {
+                Unit u = units[i];
+                if (u != null && u.IsAlive && u.Kind == UnitKind.Tower && u.Team == hero.Team)
+                    teleportAnchors.Add(u.Position);
+            }
+            Transform spawn = match != null ? match.GetHeroSpawn(hero.Team) : null;
+            if (spawn != null)
+                teleportAnchors.Add(spawn.position);
+            if (prefab == null)
+                return;
+            foreach (Vector3 a in teleportAnchors)
+                teleportMarkers.Add(VfxPool.Spawn(prefab, AbilityEffects.OnGround(a) + Vector3.up * 0.08f, Quaternion.identity, 1f));
+        }
+
+        /// <summary>Метка постройки, к которой полетит герой, крупнее остальных.</summary>
+        private void HighlightTeleportMarker(Vector3 point)
+        {
+            if (teleport == null || teleportMarkers.Count == 0)
+                return;
+            if (!teleport.TryFindDestination(point, false, out _, out Vector3 anchor, out _))
+                return;
+            for (int i = 0; i < teleportMarkers.Count && i < teleportAnchors.Count; i++)
+            {
+                GameObject m = teleportMarkers[i];
+                if (m == null) continue;
+                bool chosen = CombatMath.FlatDistance(teleportAnchors[i], anchor) < 0.5f;
+                float target = chosen ? 1.6f : 1f;
+                float s = Mathf.MoveTowards(m.transform.localScale.x, target, Time.unscaledDeltaTime * 4f);
+                m.transform.localScale = new Vector3(s, s, s);
+            }
+        }
+
+        private void ClearTeleportMarkers()
+        {
+            foreach (GameObject m in teleportMarkers)
+                if (m != null) VfxPool.Release(m);
+            teleportMarkers.Clear();
+            teleportAnchors.Clear();
         }
 
         // ---------- Режимы ----------
@@ -279,7 +434,7 @@ namespace LastStand.Controls
 
             if (pressed && HoveredUnit != null && CombatMath.IsEnemy(hero.Team, HoveredUnit.Team) && !HoveredUnit.IsInvulnerable)
             {
-                controller.IssueAttack(HoveredUnit);
+                PlayerCommands.Attack(HoveredUnit);
                 if (clickMarker != null) clickMarker.Show(HoveredUnit.Position, true);
                 return;
             }
@@ -289,7 +444,7 @@ namespace LastStand.Controls
 
             if (TryGroundPoint(ray, out Vector3 point))
             {
-                controller.IssueMove(point);
+                PlayerCommands.Move(point);
                 if (pressed && clickMarker != null) clickMarker.Show(point, false);
             }
         }
@@ -309,12 +464,12 @@ namespace LastStand.Controls
 
             if (HoveredUnit != null && CombatMath.IsEnemy(hero.Team, HoveredUnit.Team) && !HoveredUnit.IsInvulnerable)
             {
-                controller.IssueAttack(HoveredUnit);
+                PlayerCommands.Attack(HoveredUnit);
                 if (clickMarker != null) clickMarker.Show(HoveredUnit.Position, true);
             }
             else if (TryGroundPoint(ray, out Vector3 point))
             {
-                controller.IssueAttackMove(point);
+                PlayerCommands.AttackMove(point);
                 if (clickMarker != null) clickMarker.Show(point, true);
             }
             CancelMode();
@@ -352,15 +507,17 @@ namespace LastStand.Controls
                     Notify?.Invoke(HeroAbilities.ErrorText(AbilityCastError.InvalidTarget));
                     return;
                 }
-                if (controller.IssueCast(pendingSlot, HoveredUnit, HoveredUnit.Position))
-                    CancelMode();
+                if (!CheckCast(pendingSlot))
+                    return;
+                PlayerCommands.Cast(pendingSlot, HoveredUnit, HoveredUnit.Position);
+                CancelMode();
                 return;
             }
 
-            if (!hasPoint)
+            if (!hasPoint || !CheckCast(pendingSlot))
                 return;
-            if (controller.IssueCast(pendingSlot, null, point))
-                CancelMode();
+            PlayerCommands.Cast(pendingSlot, null, point);
+            CancelMode();
         }
 
         private void UpdateCursor()

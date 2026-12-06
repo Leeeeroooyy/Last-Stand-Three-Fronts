@@ -1,3 +1,4 @@
+using System.Linq;
 using LastStand.Abilities;
 using LastStand.Audio;
 using LastStand.Controls;
@@ -368,6 +369,16 @@ namespace LastStand.EditorTools.Gameplay
             config.fountainHealPercent = 6f;
             config.fountainManaPercent = 6f;
             config.fountainDamagePerSecond = 300f;
+            // Погода (high-concept): дождь, туман, гроза; молнии — эффекты из VfxFactory, гром — процедурный звук.
+            config.weather = new WeatherSettings
+            {
+                lightningTelegraphVfx = vfx.LightningMark,
+                lightningStrikeVfx = vfx.LightningStrike,
+                thunder = new[] { "sfx_thunder_1.wav", "sfx_thunder_2.wav" }
+                    .Select(n => AssetDatabase.LoadAssetAtPath<AudioClip>($"{U.Root}/Art/Audio/{n}"))
+                    .Where(c => c != null).ToArray()
+            };
+
             // Лесные лагеря: 4 типа крипов со способностями (эффекты — из VfxFactory).
             config.neutrals = new LastStand.Creeps.NeutralSettings
             {
@@ -381,6 +392,13 @@ namespace LastStand.EditorTools.Gameplay
             config.unitDeathVfx = vfx.UnitDeath;
             config.goldDropVfx = vfx.GoldDrop;
             config.audio = BuildAudioLibrary();
+            // Свиток телепортации: предмет лавки (добавляется и в уже собранный конфиг) и его эффекты.
+            if (config.economy.FindItem(LastStand.Economy.EconomySettings.TeleportScrollId) == null)
+                config.economy.shopItems.Insert(0, LastStand.Economy.EconomySettings.TeleportScrollItem());
+            config.economy.teleportChannelVfx = vfx.TeleportChannel;
+            config.economy.teleportDestinationVfx = vfx.TeleportDestination;
+            config.economy.teleportArriveVfx = vfx.TeleportArrive;
+            config.economy.teleportMarkerVfx = vfx.TeleportMarker;
             AssignItemIcons(config.economy);
             EditorUtility.SetDirty(config);
             return config;

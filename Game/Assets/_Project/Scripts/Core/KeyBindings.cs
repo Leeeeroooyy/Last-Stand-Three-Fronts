@@ -13,7 +13,8 @@ namespace LastStand.Core
         Shop,
         Item1, Item2, Item3, Item4, Item5, Item6,
         CenterCamera,
-        CameraUp, CameraDown, CameraLeft, CameraRight
+        CameraUp, CameraDown, CameraLeft, CameraRight,
+        Teleport
     }
 
     /// <summary>
@@ -32,7 +33,8 @@ namespace LastStand.Core
             Key.B,
             Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6,
             Key.Space,
-            Key.UpArrow, Key.DownArrow, Key.LeftArrow, Key.RightArrow
+            Key.UpArrow, Key.DownArrow, Key.LeftArrow, Key.RightArrow,
+            Key.T
         };
 
         public static readonly int Count = Defaults.Length;
@@ -129,7 +131,7 @@ namespace LastStand.Core
             Key.None or Key.Escape or Key.Enter or Key.NumpadEnter or
                 Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or
                 Key.LeftMeta or Key.RightMeta or Key.ContextMenu or Key.PrintScreen or
-                Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 => true,
+                Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9 or Key.F10 or Key.F11 => true,
             _ => false
         };
 

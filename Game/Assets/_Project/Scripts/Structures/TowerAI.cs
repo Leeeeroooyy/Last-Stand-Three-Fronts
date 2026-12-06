@@ -28,8 +28,17 @@ namespace LastStand.Structures
             attack = GetComponent<UnitAttack>();
         }
 
-        private void OnEnable() => Unit.AnyDamaged += OnAnyDamaged;
-        private void OnDisable() => Unit.AnyDamaged -= OnAnyDamaged;
+        private void OnEnable()
+        {
+            Unit.AnyDamaged += OnAnyDamaged;
+            HeroAggro.Triggered += OnHeroAggression;
+        }
+
+        private void OnDisable()
+        {
+            Unit.AnyDamaged -= OnAnyDamaged;
+            HeroAggro.Triggered -= OnHeroAggression;
+        }
 
         private void Update()
         {
@@ -56,9 +65,16 @@ namespace LastStand.Structures
 
         private void OnAnyDamaged(Unit victim, DamageInfo info, float amount)
         {
-            if (!unit.IsAlive || !info.IsAttack || info.Source == null || !victim.IsHero || victim.Team != unit.Team)
+            if (!info.IsAttack || info.Source == null)
                 return;
-            Unit aggressor = info.Source;
+            OnHeroAggression(info.Source, victim);
+        }
+
+        /// <summary>Вражеский герой напал (приказ или удар) на союзного героя в зоне башни — башня бьёт агрессора.</summary>
+        private void OnHeroAggression(Unit aggressor, Unit victim)
+        {
+            if (!unit.IsAlive || aggressor == null || victim == null || !victim.IsHero || victim.Team != unit.Team)
+                return;
             if (!aggressor.IsHero || aggressor.Team == TeamSide.Neutral || !CombatMath.IsEnemy(unit.Team, aggressor.Team) ||
                 aggressor == target)
                 return;

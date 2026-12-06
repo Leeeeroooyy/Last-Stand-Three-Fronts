@@ -86,7 +86,7 @@ namespace LastStand.UI
         private void Update()
         {
             MatchManager match = MatchManager.Instance;
-            Unit player = match != null ? match.PlayerHero : null;
+            Unit player = match != null ? match.LocalHero : null;
             if (player != unit)
                 Bind(player);
 

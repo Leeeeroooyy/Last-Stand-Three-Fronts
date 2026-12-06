@@ -60,7 +60,7 @@ namespace LastStand.UI
 
         private void Show(TeamSide winner)
         {
-            bool won = match != null && winner == match.PlayerTeam;
+            bool won = match != null && winner == match.LocalTeam;
             title.SetText(won ? "VICTORY" : "DEFEAT");
             title.color = won ? theme.goldLight : new Color(0.93f, 0.45f, 0.42f);
             if (crest != null) crest.color = won ? theme.gold : new Color(0.75f, 0.35f, 0.33f);

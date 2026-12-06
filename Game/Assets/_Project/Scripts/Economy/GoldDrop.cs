@@ -14,7 +14,7 @@ namespace LastStand.Economy
         public static void Play(Unit victim, Unit receiver, int amount)
         {
             MatchManager match = MatchManager.Instance;
-            if (match == null || receiver == null || victim == null || receiver != match.PlayerHero || amount <= 0)
+            if (match == null || receiver == null || victim == null || receiver != match.LocalHero || amount <= 0)
                 return;
 
             GameAudio.PlayGold();

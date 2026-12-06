@@ -65,6 +65,9 @@ namespace LastStand.Match
         [Header("Возрождение героев и фаза Last Stand")]
         public RespawnSettings respawn = new RespawnSettings();
 
+        [Header("Погода: дождь, туман, гроза")]
+        public WeatherSettings weather = new WeatherSettings();
+
         [Header("Туман войны")]
         public FogOfWarSettings fogOfWar = new FogOfWarSettings();
 

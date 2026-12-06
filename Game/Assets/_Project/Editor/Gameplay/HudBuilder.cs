@@ -308,6 +308,37 @@ namespace LastStand.EditorTools.Gameplay
             U.Set(view, "timeText", time);
             U.Set(view, "phaseText", phase);
             U.Set(view, "theme", Theme);
+
+            BuildWeatherBadge(root);
+        }
+
+        /// <summary>Плашка погоды под баннером: значок, название и отсчёт, строка эффекта.</summary>
+        private void BuildWeatherBadge(Transform root)
+        {
+            RectTransform badge = Rect("Weather", root, new Vector2(0.5f, 1f), new Vector2(0f, -122f), new Vector2(300f, 30f));
+            var group = badge.gameObject.AddComponent<CanvasGroup>();
+            group.alpha = 0f;
+            group.blocksRaycasts = false;
+            var bg = badge.gameObject.AddComponent<Image>();
+            bg.color = new Color(0.02f, 0.03f, 0.07f, 0.62f);
+            bg.raycastTarget = false;
+            Image icon = Img(badge, "Icon", "weather_clear.png", Color.white, new Vector2(-124f, 0f), new Vector2(24f, 24f));
+            TextMeshProUGUI label = Txt(badge, "Label", "CLEAR SKIES", nameFont, bodyShadow, 14f, Theme.cream,
+                TextAlignmentOptions.Center, new Vector2(12f, 0f), new Vector2(250f, 24f), 6f);
+            TextMeshProUGUI effect = Txt(badge, "Effect", "", bodyFont, bodyShadow, 12f, Theme.textMuted,
+                TextAlignmentOptions.Center, new Vector2(0f, -26f), new Vector2(520f, 20f), 2f);
+
+            var view = badge.gameObject.AddComponent<WeatherHudView>();
+            U.Set(view, "group", group);
+            U.Set(view, "icon", icon);
+            U.Set(view, "label", label);
+            U.Set(view, "effect", effect);
+            U.SetArray(view, "icons", new[]
+            {
+                U.UiSprite("weather_clear.png"), U.UiSprite("weather_rain.png"),
+                U.UiSprite("weather_fog.png"), U.UiSprite("weather_storm.png")
+            });
+            U.Set(view, "theme", Theme);
         }
 
         private void BuildCenterMessage(Transform root)
@@ -478,40 +509,54 @@ namespace LastStand.EditorTools.Gameplay
             img.raycastTarget = false;
         }
 
+        /// <summary>
+        /// Слот способности: квадратная иконка в двойной золотой рамке (ар-деко), клавиша на плашке в углу,
+        /// стоимость маны на синей «таблетке», уровни — золотые полоски под слотом.
+        /// Состояния (готово, перезарядка, нет маны, не изучено, прицеливание) раскрашивает AbilitySlotView.
+        /// </summary>
         private AbilitySlotView BuildSlot(Transform parent, int index, Vector2 pos)
         {
-            const float size = 96f;
-            Image root = Img(parent, $"Slot{HeroAbilitiesHotkey(index)}", "ability_mask.png", new Color(0.05f, 0.04f, 0.03f, 1f),
+            const float size = 90f;
+            Image root = Img(parent, $"Slot{index + 1}", "ability_plate.png", new Color(0.07f, 0.06f, 0.05f, 1f),
                 pos, new Vector2(size, size), raycast: true, anchor: new Vector2(0.5f, 0f));
-            Image glow = Img(root.transform, "Glow", "ability_glow.png", new Color(1f, 0.9f, 0.7f, 0f), Vector2.zero, new Vector2(132f, 132f));
-            Image mask = Img(root.transform, "IconMask", "ability_mask.png", Color.white, Vector2.zero, new Vector2(size, size));
+            Image glow = Img(root.transform, "Glow", "ability_halo.png", new Color(1f, 0.86f, 0.55f, 0f), Vector2.zero,
+                new Vector2(size * 1.45f, size * 1.45f));
+            Image mask = Img(root.transform, "IconMask", "ability_plate.png", Color.white, Vector2.zero, new Vector2(size, size));
             mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
-            Image icon = Img(mask.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(80f, 80f));
-            Image cooldown = Img(root.transform, "Cooldown", "ability_mask.png", new Color(0.01f, 0.01f, 0.03f, 0.72f), Vector2.zero,
+            Image icon = Img(mask.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(size * 0.86f, size * 0.86f));
+            icon.preserveAspect = true;
+            Image cooldown = Img(root.transform, "Cooldown", "ability_plate.png", new Color(0.01f, 0.01f, 0.03f, 0.74f), Vector2.zero,
                 new Vector2(size, size));
             cooldown.type = Image.Type.Filled;
             cooldown.fillMethod = Image.FillMethod.Radial360;
             cooldown.fillOrigin = (int)Image.Origin360.Top;
             cooldown.fillClockwise = false;
             cooldown.fillAmount = 0f;
-            Image frame = Img(root.transform, "Ring", "ability_ring.png", new Color(0.92f, 0.92f, 0.92f, 1f), Vector2.zero, new Vector2(size, size));
+            Image frame = Img(root.transform, "Frame", "ability_frame.png", Color.white, Vector2.zero, new Vector2(size, size));
 
-            TextMeshProUGUI cdText = Txt(root.transform, "CooldownText", "", boldFont, bodyShadow, 26f, Color.white,
-                TextAlignmentOptions.Center, new Vector2(0f, 1f), new Vector2(80f, 40f));
+            TextMeshProUGUI cdText = Txt(root.transform, "CooldownText", "", boldFont, bodyShadow, 30f, Color.white,
+                TextAlignmentOptions.Center, new Vector2(0f, 1f), new Vector2(84f, 44f));
             cdText.gameObject.SetActive(false);
 
-            TextMeshProUGUI hotkey = Txt(root.transform, "Key", HeroAbilitiesHotkey(index), nameFont, bodyShadow, 17f, Theme.cream,
-                TextAlignmentOptions.Right, new Vector2(-6f, -60f), new Vector2(40f, 22f));
-            hotkey.rectTransform.pivot = new Vector2(1f, 0.5f);
-            hotkey.rectTransform.anchoredPosition = new Vector2(-5f, -60f);
-            TextMeshProUGUI mana = Txt(root.transform, "Mana", "", bodyFont, bodyShadow, 13f, new Color(0.62f, 0.76f, 1f),
-                TextAlignmentOptions.Left, new Vector2(6f, -60f), new Vector2(50f, 20f));
-            mana.rectTransform.pivot = new Vector2(0f, 0.5f);
-            mana.rectTransform.anchoredPosition = new Vector2(5f, -60f);
+            // Клавиша — на тёмной плашке в левом верхнем углу (видна поверх рамки).
+            Image keyBadge = Img(root.transform, "KeyBadge", "ability_key.png", Color.white,
+                new Vector2(-size * 0.5f + 11f, size * 0.5f - 7f), new Vector2(30f, 21f));
+            TextMeshProUGUI hotkey = Txt(keyBadge.transform, "Key", HeroAbilitiesHotkey(index), nameFont, null, 13.5f, Theme.goldLight,
+                TextAlignmentOptions.Center, new Vector2(0f, 0.5f), new Vector2(30f, 21f));
 
+            // Мана — синяя «таблетка» в правом нижнем углу.
+            Image manaPill = Img(root.transform, "ManaPill", "ability_pill.png", new Color(0.16f, 0.33f, 0.74f, 0.96f),
+                new Vector2(size * 0.5f - 15f, -size * 0.5f + 8f), new Vector2(36f, 18f));
+            TextMeshProUGUI mana = Txt(manaPill.transform, "Mana", "", boldFont, null, 12f, Color.white,
+                TextAlignmentOptions.Center, new Vector2(0f, 0.5f), new Vector2(36f, 18f));
+
+            // Уровни — полоски под слотом.
             var pips = new Image[4];
             for (int i = 0; i < 4; i++)
-                pips[i] = Img(root.transform, $"Pip{i + 1}", "diamond.png", Theme.goldLight, new Vector2(-18f + i * 12f, -76f), new Vector2(8f, 8f));
+            {
+                pips[i] = Img(root.transform, $"Pip{i + 1}", null, Theme.goldLight,
+                    new Vector2((i - 1.5f) * 18f, -size * 0.5f - 10f), new Vector2(14f, 5f));
+            }
 
             var view = root.gameObject.AddComponent<AbilitySlotView>();
             U.Set(view, "icon", icon);
@@ -521,6 +566,9 @@ namespace LastStand.EditorTools.Gameplay
             U.Set(view, "manaText", mana);
             U.Set(view, "glow", glow);
             U.Set(view, "frame", frame);
+            U.Set(view, "keyBadge", keyBadge);
+            U.Set(view, "manaPill", manaPill);
+            U.Set(view, "learnSprite", U.UiSprite("ability_key.png"));
             U.SetArray(view, "levelPips", pips);
             U.Set(view, "theme", Theme);
             return view;

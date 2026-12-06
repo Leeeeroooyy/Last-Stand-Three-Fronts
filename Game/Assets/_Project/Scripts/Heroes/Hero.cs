@@ -61,6 +61,9 @@ namespace LastStand.Heroes
             inventory = GetComponent<HeroInventory>();
             if (inventory == null) inventory = gameObject.AddComponent<HeroInventory>();
             inventory.Initialize(economy);
+            var teleport = GetComponent<HeroTeleport>();
+            if (teleport == null) teleport = gameObject.AddComponent<HeroTeleport>();
+            teleport.Initialize(economy);
         }
 
         private void OnDied(Unit u, Unit killer)

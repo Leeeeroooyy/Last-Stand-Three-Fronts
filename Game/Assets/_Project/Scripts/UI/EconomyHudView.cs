@@ -90,6 +90,18 @@ namespace LastStand.UI
         private Unit hero;
         private HeroProgression progression;
         private HeroInventory inventory;
+        private HeroTeleport teleport;
+
+        // Слот свитка телепортации (слева от кошелька)
+        private const int TeleportTooltip = -2;
+        private RectTransform tpSlot;
+        private Image tpBackground;
+        private Image tpIcon;
+        private Image tpCooldown;
+        private Image tpChannel;
+        private TMP_Text tpCharges;
+        private TMP_Text tpKey;
+        private TMP_Text tpCooldownText;
         private bool dirty = true;
         private float nextRangeCheck;
         private bool lastInRange;
@@ -195,6 +207,88 @@ namespace LastStand.UI
                 PlaceInset(widget.Charges.rectTransform, 6f, 3f);
                 slotWidgets[i] = widget;
             }
+
+            BuildTeleportSlot();
+        }
+
+        /// <summary>Слот свитка телепортации: значок, число свитков, перезарядка, прогресс канала, клавиша.</summary>
+        private void BuildTeleportSlot()
+        {
+            const float size = 62f;
+            tpSlot = Panel("TeleportSlot", root, SlotColor, true);
+            Place(tpSlot, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Margin - PurseWidth - 10f, Margin + 4f), new Vector2(size, size));
+            tpBackground = tpSlot.GetComponent<Image>();
+            tpBackground.raycastTarget = true;
+
+            tpIcon = Icon(tpSlot, "Icon", 46f);
+            ItemData scroll = settings.FindItem(EconomySettings.TeleportScrollId);
+            if (scroll != null && scroll.icon != null)
+            {
+                tpIcon.sprite = scroll.icon;
+                tpIcon.enabled = true;
+            }
+
+            // Перезарядка — тёмная «шторка» сверху вниз, как у способностей.
+            tpCooldown = Panel("Cooldown", tpSlot, new Color(0f, 0f, 0f, 0.62f), false).GetComponent<Image>();
+            PlaceInset((RectTransform)tpCooldown.transform, 0f, 0f);
+            tpCooldown.raycastTarget = false;
+            tpCooldown.type = Image.Type.Filled;
+            tpCooldown.fillMethod = Image.FillMethod.Vertical;
+            tpCooldown.fillOrigin = (int)Image.OriginVertical.Top;
+            tpCooldown.fillAmount = 0f;
+            tpCooldown.sprite = null;
+            tpCooldownText = Label(tpSlot, "CooldownText", "", 18f, cream, titleFont, TextAlignmentOptions.Center);
+            PlaceInset(tpCooldownText.rectTransform, 0f, 0f);
+
+            // Канал — золотая полоса снизу, заполняется за 3 секунды.
+            tpChannel = Panel("Channel", tpSlot, goldLight, false).GetComponent<Image>();
+            var channelRt = (RectTransform)tpChannel.transform;
+            channelRt.anchorMin = new Vector2(0f, 0f);
+            channelRt.anchorMax = new Vector2(0f, 0f);
+            channelRt.pivot = new Vector2(0f, 0f);
+            channelRt.anchoredPosition = Vector2.zero;
+            channelRt.sizeDelta = new Vector2(0f, 4f);
+            tpChannel.raycastTarget = false;
+
+            tpKey = Label(tpSlot, "Key", KeyBindings.Short(GameAction.Teleport), 11f, muted, bodyFont, TextAlignmentOptions.TopLeft);
+            PlaceInset(tpKey.rectTransform, 5f, 3f);
+            tpCharges = Label(tpSlot, "Charges", "", 15f, goldLight, titleFont, TextAlignmentOptions.BottomRight);
+            PlaceInset(tpCharges.rectTransform, 5f, 3f);
+
+            var widget = tpSlot.gameObject.AddComponent<TeleportWidget>();
+            widget.View = this;
+        }
+
+        private void UpdateTeleportSlot()
+        {
+            if (tpSlot == null)
+                return;
+            bool has = teleport != null;
+            tpSlot.gameObject.SetActive(has);
+            if (!has)
+                return;
+
+            int charges = teleport.Charges;
+            tpCharges.SetText(charges > 0 ? charges.ToString() : "0");
+            tpCharges.color = charges > 0 ? goldLight : new Color(1f, 0.5f, 0.42f);
+            float cd = teleport.CooldownRemaining;
+            tpCooldown.fillAmount = cd > 0f ? cd / Mathf.Max(1f, teleport.Cooldown) : (charges > 0 ? 0f : 1f);
+            tpCooldownText.SetText(cd > 0f ? Mathf.CeilToInt(cd).ToString() : string.Empty);
+            if (tpIcon.sprite != null)
+                tpIcon.color = charges > 0 && cd <= 0f ? Color.white : new Color(0.55f, 0.55f, 0.6f, 1f);
+
+            var channelRt = (RectTransform)tpChannel.transform;
+            channelRt.sizeDelta = new Vector2(teleport.IsChanneling ? teleport.ChannelProgress * tpSlot.rect.width : 0f, 4f);
+            // Подсветка, пока игрок выбирает, куда телепортироваться.
+            bool targeting = PlayerCommander.Instance != null && PlayerCommander.Instance.IsTargetingTeleport;
+            tpBackground.color = targeting || teleport.IsChanneling ? new Color(0.24f, 0.22f, 0.14f, 0.98f) : SlotColor;
+            if (tooltipSlot == TeleportTooltip) RefreshTooltip();
+        }
+
+        private void OnTeleportSlotClicked()
+        {
+            if (PlayerCommander.Instance != null)
+                PlayerCommander.Instance.BeginTeleport();
         }
 
         // ---------------- Подсказка предмета ----------------
@@ -237,6 +331,11 @@ namespace LastStand.UI
 
         private void RefreshTooltip()
         {
+            if (tooltipSlot == TeleportTooltip)
+            {
+                RefreshTeleportTooltip();
+                return;
+            }
             if (tooltipSlot < 0 || inventory == null || inventory[tooltipSlot].IsEmpty)
             {
                 tooltip.gameObject.SetActive(false);
@@ -248,6 +347,31 @@ namespace LastStand.UI
             string use = slot.Item.IsConsumable ? $"Click or press {tooltipSlot + 1} to use.  " : string.Empty;
             tooltipHint.SetText($"{use}Right-click to sell for {inventory.SellPrice(tooltipSlot)} gold (at the shop).");
             tooltip.gameObject.SetActive(true);
+        }
+
+        private void RefreshTeleportTooltip()
+        {
+            if (teleport == null)
+            {
+                tooltip.gameObject.SetActive(false);
+                return;
+            }
+            ItemData scroll = settings.FindItem(EconomySettings.TeleportScrollId);
+            tooltipTitle.SetText(scroll != null ? scroll.displayName : "Town Portal Scroll");
+            string cd = teleport.CooldownRemaining > 0f ? $"  ·  ready in {Mathf.CeilToInt(teleport.CooldownRemaining)} s" : string.Empty;
+            tooltipBody.SetText($"Scrolls: {teleport.Charges} / {teleport.MaxCharges}{cd}\n" +
+                                $"Channel {teleport.ChannelTime:0.#} s, then appear next to the allied tower closest to the chosen spot. " +
+                                $"Cooldown {teleport.Cooldown:0} s. Any order interrupts the channel; the scroll is kept.");
+            string key = KeyBindings.Label(GameAction.Teleport);
+            tooltipHint.SetText($"Press {key} (or click), then click the map or minimap. Press {key} twice to go to the fountain. " +
+                                $"More scrolls: {(scroll != null ? scroll.cost : 90)} gold in the shop.");
+            tooltip.gameObject.SetActive(true);
+        }
+
+        private void ShowTeleportTooltip()
+        {
+            tooltipSlot = TeleportTooltip;
+            RefreshTooltip();
         }
 
         // ---------------- Магазин ----------------
@@ -448,9 +572,16 @@ namespace LastStand.UI
 
         private void Buy(ItemData item)
         {
-            if (inventory == null) return;
-            if (inventory.TryBuy(item))
-                GameAudio.PlayUi(error: false);
+            if (inventory == null || item == null) return;
+            // Проверяем сразу, чтобы мгновенно показать ошибку; покупку исполнит PlayerCommands (в сети — сервер).
+            string error = inventory.BuyError(item);
+            if (error != null)
+            {
+                HeroInventory.Notify(inventory, error);
+                return;
+            }
+            PlayerCommands.BuyItem(item.id);
+            GameAudio.PlayUi(error: false);
         }
 
         private void SelectItem(ItemData item)
@@ -537,6 +668,8 @@ namespace LastStand.UI
             for (int i = 0; i < slotWidgets.Length; i++)
                 if (slotWidgets[i] != null && slotWidgets[i].Hotkey != null)
                     slotWidgets[i].Hotkey.SetText(KeyBindings.Short(GameAction.Item1 + i));
+            if (tpKey != null)
+                tpKey.SetText(KeyBindings.Short(GameAction.Teleport));
         }
 
         private void OnInventoryMessage(HeroInventory source, string message)
@@ -559,6 +692,7 @@ namespace LastStand.UI
             hero = unit;
             progression = unit != null ? unit.GetComponent<HeroProgression>() : null;
             inventory = unit != null ? unit.GetComponent<HeroInventory>() : null;
+            teleport = unit != null ? unit.GetComponent<HeroTeleport>() : null;
 
             if (progression != null)
             {
@@ -590,7 +724,7 @@ namespace LastStand.UI
         private void Update()
         {
             MatchManager match = MatchManager.Instance;
-            Unit player = match != null ? match.PlayerHero : null;
+            Unit player = match != null ? match.LocalHero : null;
             if (player != hero)
                 Bind(player);
 
@@ -605,6 +739,7 @@ namespace LastStand.UI
             }
 
             HandleKeys(match);
+            UpdateTeleportSlot();
 
             if (Time.unscaledTime >= nextRangeCheck)
             {
@@ -654,14 +789,28 @@ namespace LastStand.UI
 
         private void UseSlot(int index)
         {
-            if (inventory != null && !inventory[index].IsEmpty && inventory.TryUse(index))
-                GameAudio.PlayUi(error: false);
+            if (inventory == null || inventory[index].IsEmpty) return;
+            string error = inventory.UseError(index);
+            if (error != null)
+            {
+                HeroInventory.Notify(inventory, error);
+                return;
+            }
+            PlayerCommands.UseItem(index);
+            GameAudio.PlayUi(error: false);
         }
 
         private void SellSlot(int index)
         {
-            if (inventory != null && !inventory[index].IsEmpty && inventory.TrySell(index))
-                GameAudio.PlayUi(error: false);
+            if (inventory == null || inventory[index].IsEmpty) return;
+            string error = inventory.SellError(index);
+            if (error != null)
+            {
+                HeroInventory.Notify(inventory, error);
+                return;
+            }
+            PlayerCommands.SellItem(index);
+            GameAudio.PlayUi(error: false);
         }
 
         private static string AbilityKeys() =>
@@ -867,6 +1016,20 @@ namespace LastStand.UI
         }
 
         // ---------------- Виджеты ----------------
+
+        /// <summary>Слот свитка: клик — выбрать точку телепорта, наведение — подсказка.</summary>
+        private sealed class TeleportWidget : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
+        {
+            public EconomyHudView View;
+
+            public void OnPointerClick(PointerEventData e)
+            {
+                if (e.button == PointerEventData.InputButton.Left) View.OnTeleportSlotClicked();
+            }
+
+            public void OnPointerEnter(PointerEventData e) => View.ShowTeleportTooltip();
+            public void OnPointerExit(PointerEventData e) => View.HideTooltip();
+        }
 
         private sealed class SlotWidget : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
         {

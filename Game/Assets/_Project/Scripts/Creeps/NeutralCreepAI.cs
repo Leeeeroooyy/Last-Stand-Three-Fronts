@@ -45,7 +45,7 @@ namespace LastStand.Creeps
             camp = ownerCamp;
             home = homePosition;
             lookPoint = facePoint;
-            nextThink = Time.time + Random.Range(0f, 0.2f);
+            nextThink = Time.time + MatchRandom.Range(0f, 0.2f);
         }
 
         private void OnDamaged(Unit victim, DamageInfo info, float amount)

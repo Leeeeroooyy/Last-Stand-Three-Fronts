@@ -39,8 +39,8 @@ namespace LastStand.UI
                 return;
 
             MatchManager match = MatchManager.Instance;
-            Unit player = match != null ? match.PlayerHero : null;
-            TeamSide playerTeam = match != null ? match.PlayerTeam : TeamSide.Dawn;
+            Unit player = match != null ? match.LocalHero : null;
+            TeamSide playerTeam = match != null ? match.LocalTeam : TeamSide.Dawn;
             float dt = Time.unscaledDeltaTime;
             float scale = canvas != null ? canvas.scaleFactor : 1f;
 

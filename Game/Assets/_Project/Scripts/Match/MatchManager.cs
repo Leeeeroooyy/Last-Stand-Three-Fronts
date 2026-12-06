@@ -24,6 +24,7 @@ namespace LastStand.Match
         [SerializeField] private MatchConfig config;
 
         private readonly Dictionary<TeamSide, Transform> heroSpawns = new Dictionary<TeamSide, Transform>();
+        private readonly List<MatchPlayer> players = new List<MatchPlayer>(6);
 
         public static MatchManager Instance { get; private set; }
 
@@ -31,16 +32,26 @@ namespace LastStand.Match
         public MatchPhase Phase { get; private set; } = MatchPhase.PreGame;
         /// <summary>Время матча, с. Во время подготовки отрицательное.</summary>
         public float MatchTime { get; private set; }
-        public TeamSide PlayerTeam => config != null ? config.playerTeam : TeamSide.Dawn;
         public TeamSide Winner { get; private set; } = TeamSide.Neutral;
-        public Unit PlayerHero { get; private set; }
+
+        /// <summary>Все участники матча (люди и боты).</summary>
+        public IReadOnlyList<MatchPlayer> Players => players;
+        /// <summary>Игрок за этим компьютером (null — например, на выделенном сервере).</summary>
+        public MatchPlayer LocalPlayer { get; private set; }
+        /// <summary>Герой игрока за этим компьютером — его показывают HUD, камера, миникарта.</summary>
+        public Unit LocalHero => LocalPlayer != null ? LocalPlayer.Hero : null;
+        /// <summary>Команда игрока за этим компьютером — по ней туман войны, цвета полосок, победа/поражение.</summary>
+        public TeamSide LocalTeam => LocalPlayer != null ? LocalPlayer.Team : config != null ? config.playerTeam : TeamSide.Dawn;
 
         /// <summary>Идёт ли фаза Last Stand (время матча достигло respawn.lastStandStartTime).</summary>
         public bool IsLastStand { get; private set; }
 
         public event Action<MatchPhase> PhaseChanged;
         public event Action<TeamSide> MatchEnded;
-        public event Action<Unit> PlayerHeroChanged;
+        /// <summary>Сменился герой игрока за этим компьютером.</summary>
+        public event Action<Unit> LocalHeroChanged;
+        /// <summary>Добавлен участник или ему назначен герой.</summary>
+        public event Action<MatchPlayer> PlayersChanged;
 
         /// <summary>
         /// Начало фазы Last Stand (один раз за матч). Точка подключения для смены атмосферы:
@@ -61,6 +72,8 @@ namespace LastStand.Match
             }
             Instance = this;
             Time.timeScale = 1f;
+            // Игровая случайность матча (в сети зерно задаст сервер).
+            MatchRandom.Reset(Environment.TickCount);
             MatchTime = config != null ? -config.prepTime : 0f;
             if (MatchTime >= 0f)
                 Phase = MatchPhase.Playing;
@@ -79,6 +92,10 @@ namespace LastStand.Match
         {
             if (Phase == MatchPhase.Ended)
                 return;
+
+            // Настройки локального игрока, влияющие на его героя (в сети — уйдут на сервер командой).
+            if (LocalPlayer != null)
+                LocalPlayer.AutoAttack = GameSettings.AutoAttack;
 
             MatchTime += Time.deltaTime;
             if (Phase == MatchPhase.PreGame && MatchTime >= 0f)
@@ -113,10 +130,45 @@ namespace LastStand.Match
         public Transform GetHeroSpawn(TeamSide side) =>
             heroSpawns.TryGetValue(side, out Transform t) ? t : null;
 
-        public void SetPlayerHero(Unit hero)
+        // ---------- Участники ----------
+
+        /// <summary>Добавить участника. Первый локальный становится игроком за этим компьютером.</summary>
+        public MatchPlayer AddPlayer(MatchPlayer player)
         {
-            PlayerHero = hero;
-            PlayerHeroChanged?.Invoke(hero);
+            if (player == null || players.Contains(player))
+                return player;
+            players.Add(player);
+            if (player.IsLocal && LocalPlayer == null)
+                LocalPlayer = player;
+            PlayersChanged?.Invoke(player);
+            return player;
+        }
+
+        /// <summary>Назначить участнику героя.</summary>
+        public void AssignHero(MatchPlayer player, Unit hero)
+        {
+            if (player == null)
+                return;
+            player.Hero = hero;
+            PlayersChanged?.Invoke(player);
+            if (player == LocalPlayer)
+                LocalHeroChanged?.Invoke(hero);
+        }
+
+        public MatchPlayer PlayerById(int id)
+        {
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Id == id) return players[i];
+            return null;
+        }
+
+        /// <summary>Участник, которому принадлежит герой (null — не герой игрока).</summary>
+        public MatchPlayer PlayerOf(Unit hero)
+        {
+            if (hero == null) return null;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Hero == hero) return players[i];
+            return null;
         }
 
         // ---------- Победа ----------

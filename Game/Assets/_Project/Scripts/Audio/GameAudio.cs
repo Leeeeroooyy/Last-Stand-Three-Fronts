@@ -102,6 +102,10 @@ namespace LastStand.Audio
             PlayInternal(clips, volume * edge * GameSettings.EffectsVolume, Mathf.Clamp((vp.x - 0.5f) * 1.1f, -0.8f, 0.8f), ignoreThrottle);
         }
 
+        /// <summary>Звук мира без позиции (гром): громкость «Эффекты» в настройках.</summary>
+        public static void PlayEffect2D(AudioClip[] clips, float volume = 1f) =>
+            PlayInternal(clips, volume * GameSettings.EffectsVolume, 0f, true);
+
         /// <summary>Звук интерфейса (без позиции, громкость — «Интерфейс» в настройках).</summary>
         public static void Play2D(AudioClip[] clips, float volume = 1f) =>
             PlayInternal(clips, volume * GameSettings.InterfaceVolume, 0f, true);

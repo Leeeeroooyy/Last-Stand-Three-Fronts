@@ -51,6 +51,12 @@ namespace LastStand.Heroes
         /// <summary>Сообщения для игрока (нет маны, на перезарядке и т.д.).</summary>
         public event Action<string> OrderError;
 
+        /// <summary>Герою отдан новый приказ (прерывает канал свитка телепортации).</summary>
+        public event Action OrderIssued;
+
+        /// <summary>Герой стоит в канале (свиток телепортации): не двигается и не атакует сам.</summary>
+        public bool Channeling { get; set; }
+
         private void Awake()
         {
             unit = GetComponent<Unit>();
@@ -91,6 +97,9 @@ namespace LastStand.Heroes
             ClearOrder();
             order = OrderType.AttackUnit;
             orderTarget = target;
+            // Dota: уже сам приказ атаковать вражеского героя перетягивает крипов и башни противника рядом.
+            if (target.IsHero)
+                HeroAggro.Raise(unit, target);
         }
 
         public void IssueAttackMove(Vector3 point)
@@ -142,6 +151,7 @@ namespace LastStand.Heroes
 
         private void ClearOrder()
         {
+            OrderIssued?.Invoke();
             order = OrderType.Idle;
             orderTarget = null;
             autoTarget = null;
@@ -157,6 +167,12 @@ namespace LastStand.Heroes
         {
             if (!unit.IsAlive)
                 return;
+
+            if (Channeling)
+            {
+                attack.Cancel();
+                return;
+            }
 
             if (unit.IsStunned)
             {
@@ -234,9 +250,11 @@ namespace LastStand.Heroes
                 }
             }
 
-            // Настройка «Автоатака» выключает самостоятельный выбор цели у героя игрока.
-            if (!GameSettings.AutoAttack && LastStand.Match.MatchManager.Instance != null &&
-                LastStand.Match.MatchManager.Instance.PlayerHero == unit)
+            // Настройка «Автоатака» владельца героя выключает самостоятельный выбор цели
+            // (настройка хранится у участника матча — в сети её знает сервер).
+            LastStand.Match.MatchPlayer owner = LastStand.Match.MatchManager.Instance != null
+                ? LastStand.Match.MatchManager.Instance.PlayerOf(unit) : null;
+            if (owner != null && !owner.AutoAttack)
                 return;
 
             if (Time.time >= nextAcquire)

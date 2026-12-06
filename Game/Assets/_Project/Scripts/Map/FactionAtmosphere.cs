@@ -68,8 +68,32 @@ namespace LastStand.Map
         private bool settingsDirty = true;
         private float qualityScale = 1f;
 
+        // Погода (WeatherVisuals): множители солнца и окружения, цвет и густота дымки.
+        private float weatherSun = 1f, weatherAmbient = 1f, weatherFogDistance = 1f;
+        private Color weatherFog = new Color(0f, 0f, 0f, 0f);
+        private float weatherParticles = 1f;
+        private bool weatherDirty;
+
         /// <summary>Доля «Сумрака» в точке взгляда: 0 — Рассвет, 1 — Сумрак.</summary>
         public float DuskBlend => Mathf.Max(0f, blend);
+
+        /// <summary>Наложить погоду поверх вида стороны (вызывает WeatherVisuals каждый кадр; применяется при изменении).</summary>
+        public void SetWeather(float sunMultiplier, float ambientMultiplier, Color fogColor, float fogDistanceMultiplier,
+            float ambientParticles = 1f)
+        {
+            if (Mathf.Abs(sunMultiplier - weatherSun) < 0.002f && Mathf.Abs(ambientMultiplier - weatherAmbient) < 0.002f &&
+                Mathf.Abs(ambientParticles - weatherParticles) < 0.01f &&
+                Mathf.Abs(fogDistanceMultiplier - weatherFogDistance) < 0.002f &&
+                Mathf.Abs(fogColor.r - weatherFog.r) + Mathf.Abs(fogColor.g - weatherFog.g) +
+                Mathf.Abs(fogColor.b - weatherFog.b) + Mathf.Abs(fogColor.a - weatherFog.a) < 0.004f)
+                return;
+            weatherSun = sunMultiplier;
+            weatherAmbient = ambientMultiplier;
+            weatherFog = fogColor;
+            weatherFogDistance = Mathf.Max(0.05f, fogDistanceMultiplier);
+            weatherParticles = Mathf.Clamp01(ambientParticles);
+            weatherDirty = true;
+        }
 
         /// <summary>Доля «Сумрака» в произвольной точке карты (та же кривая, что и для камеры).</summary>
         public float DuskAt(Vector3 world)
@@ -129,9 +153,10 @@ namespace LastStand.Map
                     accentLights.SetActive(!low);
             }
 
-            if (!qualityChanged && Mathf.Abs(blend - appliedBlend) < 0.002f)
+            if (!qualityChanged && !weatherDirty && Mathf.Abs(blend - appliedBlend) < 0.002f)
                 return;
             appliedBlend = blend;
+            weatherDirty = false;
             Apply(blend);
         }
 
@@ -153,22 +178,24 @@ namespace LastStand.Map
             if (sun != null)
             {
                 sun.color = look.sunColor;
-                sun.intensity = look.sunIntensity;
+                sun.intensity = look.sunIntensity * weatherSun;
             }
 
-            RenderSettings.ambientSkyColor = look.ambientSky;
-            RenderSettings.ambientEquatorColor = look.ambientEquator;
-            RenderSettings.ambientGroundColor = look.ambientGround;
-            RenderSettings.fogColor = look.fogColor;
-            RenderSettings.fogStartDistance = look.fogStart;
-            RenderSettings.fogEndDistance = look.fogEnd;
+            RenderSettings.ambientSkyColor = look.ambientSky * weatherAmbient;
+            RenderSettings.ambientEquatorColor = look.ambientEquator * weatherAmbient;
+            RenderSettings.ambientGroundColor = look.ambientGround * weatherAmbient;
+            Color weatherFogRgb = new Color(weatherFog.r, weatherFog.g, weatherFog.b, 1f);
+            RenderSettings.fogColor = Color.Lerp(look.fogColor, weatherFogRgb, Mathf.Clamp01(weatherFog.a));
+            RenderSettings.fogStartDistance = look.fogStart * weatherFogDistance;
+            RenderSettings.fogEndDistance = look.fogEnd * Mathf.Lerp(1f, weatherFogDistance, 0.85f);
 
             if (duskVolume != null)
                 duskVolume.weight = t;
 
             // Частицы стороны появляются только на её половине; уже выпущенные доживают свой срок.
-            SetRates(dawnEmitters, dawnRates, Mathf.Clamp01(1f - t * 1.25f) * qualityScale);
-            SetRates(duskEmitters, duskRates, Mathf.Clamp01(t * 1.25f - 0.25f) * qualityScale);
+            // В непогоду пыльца и огоньки стихают (их заменяют дождь и туман).
+            SetRates(dawnEmitters, dawnRates, Mathf.Clamp01(1f - t * 1.25f) * qualityScale * weatherParticles);
+            SetRates(duskEmitters, duskRates, Mathf.Clamp01(t * 1.25f - 0.25f) * qualityScale * weatherParticles);
         }
 
         private static float[] CaptureRates(ParticleSystem[] systems)

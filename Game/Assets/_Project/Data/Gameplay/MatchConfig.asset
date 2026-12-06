@@ -196,6 +196,29 @@ MonoBehaviour:
     shopRange: 14
     sellRefund: 0.5
     shopItems:
+    - id: tp_scroll
+      displayName: Town Portal Scroll
+      shortName: TP
+      description: Channel for 3 s, then teleport to the allied tower closest to the chosen point (or the fountain). Kept in its own slot (T), up to 3. Any order interrupts the channel.
+      category: 0
+      cost: 90
+      icon: {fileID: 21300000, guid: 9e9d0746f90a1e848844638a379c8c72, type: 3}
+      stats:
+        maxHealth: 0
+        maxMana: 0
+        healthRegen: 0
+        manaRegen: 0
+        armor: 0
+        magicResist: 0
+        damage: 0
+        attackSpeed: 0
+        moveSpeedPercent: 0
+        damagePercent: 0
+      restoreHealth: 0
+      restoreMana: 0
+      restoreDuration: 0
+      chargesPerPurchase: 1
+      teleportScroll: 1
     - id: healing_draught
       displayName: Healing Draught
       shortName: Heal
@@ -218,6 +241,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 8
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: mana_flask
       displayName: Mana Flask
       shortName: Mana
@@ -240,6 +264,7 @@ MonoBehaviour:
       restoreMana: 220
       restoreDuration: 6
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: iron_buckler
       displayName: Iron Buckler
       shortName: Buckler
@@ -262,6 +287,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: vital_stone
       displayName: Vital Stone
       shortName: Vital
@@ -284,6 +310,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: arcane_crystal
       displayName: Arcane Crystal
       shortName: Crystal
@@ -306,6 +333,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: quick_gloves
       displayName: Quick Gloves
       shortName: Gloves
@@ -328,6 +356,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: wayfarer_boots
       displayName: Wayfarer Boots
       shortName: Boots
@@ -350,6 +379,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: ring_of_vigor
       displayName: Ring of Vigor
       shortName: Vigor
@@ -372,6 +402,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: warden_cloak
       displayName: Warden Cloak
       shortName: Cloak
@@ -394,6 +425,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: broadblade
       displayName: Broadblade
       shortName: Blade
@@ -416,6 +448,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: swift_treads
       displayName: Swift Treads
       shortName: Treads
@@ -438,6 +471,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: bastion_plate
       displayName: Bastion Plate
       shortName: Plate
@@ -460,6 +494,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: sunforged_edge
       displayName: Sunforged Edge
       shortName: Sunedge
@@ -482,6 +517,7 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
     - id: astral_mantle
       displayName: Astral Mantle
       shortName: Mantle
@@ -504,6 +540,15 @@ MonoBehaviour:
       restoreMana: 0
       restoreDuration: 0
       chargesPerPurchase: 1
+      teleportScroll: 0
+    startingTeleportScrolls: 1
+    maxTeleportScrolls: 3
+    teleportChannel: 3
+    teleportCooldown: 80
+    teleportChannelVfx: {fileID: 48341960181379407, guid: 1940b2e9af4b54a4ba72319a51ae24bb, type: 3}
+    teleportDestinationVfx: {fileID: 6363435054447508442, guid: 1ab6203e85b7df44f8ee39f77dd5fb2b, type: 3}
+    teleportArriveVfx: {fileID: 7672031580066729603, guid: 55ffd2aedb930ab4a8baf72ee52ee74d, type: 3}
+    teleportMarkerVfx: {fileID: 3337822535087650379, guid: 7d36f3001a55e894d9850e5e4daf0268, type: 3}
   neutrals:
     enabled: 1
     firstSpawnTime: 30
@@ -1131,6 +1176,31 @@ MonoBehaviour:
     maxTime: 60
     lastStandStartTime: 900
     lastStandMultiplier: 2
+  weather:
+    enabled: 1
+    firstChangeTime: 240
+    changeInterval: 240
+    warningTime: 30
+    transitionTime: 6
+    weights:
+    - 0.7
+    - 1
+    - 1
+    - 1
+    rainMoveSpeedPercent: -10
+    rainFireMultiplier: 0.7
+    fogVisionMultiplier: 0.6
+    lightningIntervalMin: 7
+    lightningIntervalMax: 13
+    lightningWarning: 1.1
+    lightningRadius: 2
+    lightningDamage: 120
+    openGroundRadius: 4.5
+    lightningTelegraphVfx: {fileID: 354415448552490165, guid: 6ac758bef8b000f468d53c16735358f2, type: 3}
+    lightningStrikeVfx: {fileID: 1032685312891150318, guid: cfa4b4a75d7b1f1499ab030534fb2e52, type: 3}
+    thunder:
+    - {fileID: 8300000, guid: 4bb5f2efe114b16498e2c678430507e8, type: 3}
+    - {fileID: 8300000, guid: 7703f2d2ef3931c4eaf9c7816b550d95, type: 3}
   fogOfWar:
     enabled: 1
     resolution: 128

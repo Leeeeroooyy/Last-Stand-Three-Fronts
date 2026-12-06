@@ -30,11 +30,18 @@ namespace LastStand.UI
             headlineGroup.alpha = 0f;
         }
 
-        private void OnEnable() => MatchManager.LastStandStarted += OnLastStandStarted;
+        private void OnEnable()
+        {
+            MatchManager.LastStandStarted += OnLastStandStarted;
+            WeatherSystem.WarningIssued += OnWeatherWarning;
+            WeatherSystem.Changed += OnWeatherChanged;
+        }
 
         private void OnDisable()
         {
             MatchManager.LastStandStarted -= OnLastStandStarted;
+            WeatherSystem.WarningIssued -= OnWeatherWarning;
+            WeatherSystem.Changed -= OnWeatherChanged;
             if (commander != null) commander.Notify -= ShowError;
             commander = null;
         }
@@ -47,6 +54,18 @@ namespace LastStand.UI
                 : 2f;
             // Знак «×» может отсутствовать в шрифте — используется латинская «x».
             ShowHeadline("LAST STAND", "RESPAWN TIME x" + multiplier.ToString("0.##", CultureInfo.InvariantCulture), 3.5f);
+        }
+
+        private void OnWeatherWarning(Core.WeatherKind next, float seconds)
+        {
+            string name = next == Core.WeatherKind.Clear ? "THE SKIES CLEAR" : $"{WeatherHudView.NameOf(next)} APPROACHES";
+            ShowHeadline($"WEATHER CHANGES IN {Mathf.CeilToInt(seconds)} SECONDS", name, 3.5f);
+        }
+
+        private void OnWeatherChanged(Core.WeatherKind kind)
+        {
+            string effect = WeatherHudView.EffectOf(kind, WeatherSystem.Instance != null ? WeatherSystem.Instance.Settings : null);
+            ShowHeadline(string.IsNullOrEmpty(effect) ? "THE WEATHER CALMS" : effect, WeatherHudView.NameOf(kind), 3.2f);
         }
 
         public void ShowError(string message)

@@ -19,6 +19,10 @@ namespace LastStand.EditorTools.Gameplay
             SunfallImpact, Burn, Stun, StructureDestroyed, UnitDeath, GoldDrop;
         /// <summary>Эффекты способностей лесных крипов.</summary>
         public GameObject NeutralHeal, SporeCloud, SpikeBurst;
+        /// <summary>Погода: метка будущего удара молнии (масштаб = радиус) и сам удар.</summary>
+        public GameObject LightningMark, LightningStrike;
+        /// <summary>Свиток телепортации: канал у героя, столб в точке прибытия, вспышка прибытия, метка над башней.</summary>
+        public GameObject TeleportChannel, TeleportDestination, TeleportArrive, TeleportMarker;
         public GameObject CreepProjectileDawn, CreepProjectileDusk, TowerProjectileDawn, TowerProjectileDusk;
         public Mesh GroundQuad;
 
@@ -87,6 +91,12 @@ namespace LastStand.EditorTools.Gameplay
             NeutralHeal = Save(BuildNeutralHeal());
             SporeCloud = Save(BuildSporeCloud());
             SpikeBurst = Save(BuildSpikeBurst());
+            LightningMark = Save(BuildLightningMark());
+            LightningStrike = Save(BuildLightningStrike());
+            TeleportChannel = Save(BuildTeleportChannel());
+            TeleportDestination = Save(BuildTeleportDestination());
+            TeleportArrive = Save(BuildTeleportArrive());
+            TeleportMarker = Save(BuildTeleportMarker());
             CreepProjectileDawn = Save(BuildOrb("VFX_Projectile_Creep_Dawn", Sun, 0.22f, 0.22f, false));
             CreepProjectileDusk = Save(BuildOrb("VFX_Projectile_Creep_Dusk", DuskGlow, 0.22f, 0.22f, false));
             TowerProjectileDawn = Save(BuildOrb("VFX_Projectile_Tower_Dawn", Sun, 0.42f, 0.4f, true));
@@ -590,7 +600,7 @@ namespace LastStand.EditorTools.Gameplay
                 var m = ps.main;
                 m.startLifetime = 0.55f;
                 m.startSize3D = true;
-                m.startSizeX = 3.2f;
+                m.startSizeX = 4.4f;
                 m.startSizeY = 26f;
                 m.startSizeZ = 1f;
                 m.startColor = new Color(1f, 0.88f, 0.6f, 1f);
@@ -729,6 +739,275 @@ namespace LastStand.EditorTools.Gameplay
             GroundRing(root, 5f, new Color(0.6f, 0.95f, 0.45f, 0.8f), 0.35f);
             Sparks(root, 26, 6f, 11f, new Color(0.9f, 1f, 0.8f), 0.35f, 0.8f);
             DustPuff(root, 10, 0.6f, 3f, 1f, 0.7f);
+            return root;
+        }
+
+        // ---------- Свиток телепортации ----------
+
+        private static readonly Color Portal = new Color(0.55f, 0.82f, 1f);
+        private static readonly Color PortalCore = new Color(0.88f, 0.96f, 1f);
+
+        /// <summary>Зацикленные эффекты свитка должны идти и вне кадра (их видят на другом конце карты).</summary>
+        private static void AlwaysSimulate(GameObject root)
+        {
+            foreach (ParticleSystem ps in root.GetComponentsInChildren<ParticleSystem>())
+            {
+                var main = ps.main;
+                main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            }
+        }
+
+        /// <summary>Канал у героя: вращающееся кольцо и поднимающиеся искры.</summary>
+        private GameObject BuildTeleportChannel()
+        {
+            var root = Root("VFX_TeleportChannel", -1f);
+            PS(root, "Ring", ringAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.7f;
+                m.startSize = 2.8f;
+                m.startColor = new Color(0.72f, 0.9f, 1f, 1f);
+                var em = ps.emission;
+                em.rateOverTime = 4f;
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1.15f), new Keyframe(1f, 0.55f)));
+                ColorOverLife(ps, Portal, new Color(0.5f, 0.75f, 1f, 0f), 0.15f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            PS(root, "Rise", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.World;
+                m.startLifetime = Range(0.8f, 1.2f);
+                m.startSize = Range(0.12f, 0.24f);
+                m.startColor = PortalCore;
+                var em = ps.emission;
+                em.rateOverTime = 34f;
+                Circle(ps, 0.9f, 0.2f);
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.World;
+                vel.x = Range(0f, 0f);
+                vel.z = Range(0f, 0f);
+                vel.y = Range(1.6f, 3f);
+                vel.orbitalY = new ParticleSystem.MinMaxCurve(3f);
+                SizeOverLife(ps, 1f, 0f);
+                ColorOverLife(ps, PortalCore, new Color(0.5f, 0.8f, 1f, 0f), 0.1f);
+            });
+            AlwaysSimulate(root);
+            return root;
+        }
+
+        /// <summary>Точка прибытия: столб света и кольцо — видно издалека, противник знает, куда идёт подмога.</summary>
+        private GameObject BuildTeleportDestination()
+        {
+            var root = Root("VFX_TeleportDestination", -1f);
+            PS(root, "Beam", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.6f;
+                m.startSize3D = true;
+                m.startSizeX = 2.4f;
+                m.startSizeY = 14f;
+                m.startSizeZ = 1f;
+                m.startColor = new Color(0.6f, 0.85f, 1f, 0.75f);
+                var em = ps.emission;
+                em.rateOverTime = 9f;
+                ps.transform.localPosition = Vector3.up * 7f;
+                ps.GetComponent<ParticleSystemRenderer>().maxParticleSize = 4f;
+                ColorOverLife(ps, new Color(0.7f, 0.9f, 1f, 0.8f), new Color(0.4f, 0.7f, 1f, 0.1f), 0.2f);
+            }, ParticleSystemRenderMode.VerticalBillboard);
+            PS(root, "Rise", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.World;
+                m.startLifetime = Range(0.9f, 1.4f);
+                m.startSize = Range(0.18f, 0.32f);
+                m.startColor = PortalCore;
+                var em = ps.emission;
+                em.rateOverTime = 40f;
+                Circle(ps, 1.4f, 0.3f);
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.World;
+                vel.x = Range(0f, 0f);
+                vel.z = Range(0f, 0f);
+                vel.y = Range(2.5f, 5f);
+                SizeOverLife(ps, 1f, 0f);
+                ColorOverLife(ps, PortalCore, new Color(0.5f, 0.8f, 1f, 0f), 0.1f);
+            });
+            PS(root, "Ring", ringAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.8f;
+                m.startSize = 3.2f;
+                m.startColor = Portal;
+                var em = ps.emission;
+                em.rateOverTime = 2.5f;
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.4f), new Keyframe(1f, 1.1f)));
+                ColorOverLife(ps, Portal, new Color(0.5f, 0.75f, 1f, 0f), 0.1f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            AlwaysSimulate(root);
+            return root;
+        }
+
+        private GameObject BuildTeleportArrive()
+        {
+            var root = Root("VFX_TeleportArrive", 1.4f);
+            Flash(root, 4.5f, new Color(0.6f, 0.85f, 1f, 0.9f), 0.25f);
+            GroundRing(root, 5.5f, new Color(0.6f, 0.86f, 1f, 0.95f), 0.45f);
+            Sparks(root, 24, 4f, 9f, Portal, 0.5f, 0.2f);
+            return root;
+        }
+
+        /// <summary>Метка над союзной башней при выборе точки телепорта.</summary>
+        private GameObject BuildTeleportMarker()
+        {
+            var root = Root("VFX_TeleportMarker", -1f);
+            PS(root, "Ring", ringAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 1f;
+                m.startSize = 5.5f;
+                m.startColor = new Color(0.7f, 0.9f, 1f, 1f);
+                var em = ps.emission;
+                em.rateOverTime = 3f;
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0.7f)));
+                ColorOverLife(ps, Portal, new Color(0.5f, 0.8f, 1f, 0f), 0.2f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            PS(root, "Glow", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.9f;
+                m.startSize = 4.8f;
+                m.startColor = new Color(0.55f, 0.8f, 1f, 0.45f);
+                var em = ps.emission;
+                em.rateOverTime = 3f;
+                ColorOverLife(ps, new Color(0.6f, 0.85f, 1f, 0.55f), new Color(0.5f, 0.8f, 1f, 0f), 0.3f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            // Столб над башней — метку видно, даже если кольцо у основания закрыто самой башней.
+            PS(root, "Beacon", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.7f;
+                m.startSize3D = true;
+                m.startSizeX = 1.6f;
+                m.startSizeY = 16f;
+                m.startSizeZ = 1f;
+                m.startColor = new Color(0.6f, 0.86f, 1f, 0.55f);
+                var em = ps.emission;
+                em.rateOverTime = 5f;
+                ps.transform.localPosition = Vector3.up * 8f;
+                ps.GetComponent<ParticleSystemRenderer>().maxParticleSize = 4f;
+                ColorOverLife(ps, new Color(0.65f, 0.88f, 1f, 0.6f), new Color(0.5f, 0.8f, 1f, 0.05f), 0.25f);
+            }, ParticleSystemRenderMode.VerticalBillboard);
+            AlwaysSimulate(root);
+            return root;
+        }
+
+        // ---------- Погода: молнии ----------
+
+        private static readonly Color Storm = new Color(0.72f, 0.85f, 1f);
+
+        /// <summary>Метка молнии: пульсирующее кольцо на земле, диаметр 2 м при масштабе 1 (масштабируется радиусом).</summary>
+        private GameObject BuildLightningMark()
+        {
+            var root = Root("VFX_LightningMark", -1f);
+            PS(root, "Ring", ringAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.45f;
+                m.startSize = 2.1f;
+                m.startColor = new Color(0.75f, 0.88f, 1f, 0.9f);
+                var em = ps.emission;
+                em.rateOverTime = 5f;
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 1.1f), new Keyframe(1f, 0.85f)));
+                ColorOverLife(ps, Storm, new Color(0.6f, 0.8f, 1f, 0f), 0.15f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            PS(root, "Glow", softAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.6f;
+                m.startSize = Range(1.4f, 2f);
+                m.startColor = new Color(0.55f, 0.75f, 1f, 0.35f);
+                var em = ps.emission;
+                em.rateOverTime = 8f;
+                ColorOverLife(ps, new Color(0.6f, 0.8f, 1f, 0.5f), new Color(0.5f, 0.7f, 1f, 0f), 0.2f);
+            }, ParticleSystemRenderMode.HorizontalBillboard);
+            PS(root, "Crackle", streakAdd, ps =>
+            {
+                var m = ps.main;
+                m.loop = true;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = Range(0.12f, 0.22f);
+                m.startSpeed = Range(2f, 5f);
+                m.startSize = Range(0.06f, 0.12f);
+                m.startColor = new Color(0.85f, 0.95f, 1f);
+                var em = ps.emission;
+                em.rateOverTime = 26f;
+                Circle(ps, 0.9f, 0.1f);
+            }, ParticleSystemRenderMode.Stretch);
+            // Метка — предупреждение игроку: симулируется всегда, даже вне кадра (иначе зацикленные частицы «засыпают»).
+            foreach (ParticleSystem ps in root.GetComponentsInChildren<ParticleSystem>())
+            {
+                var main = ps.main;
+                main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            }
+            return root;
+        }
+
+        /// <summary>Удар молнии: двойная вспышка ломаного разряда с неба, кольцо по земле, искры.</summary>
+        private GameObject BuildLightningStrike()
+        {
+            var root = Root("VFX_LightningStrike", 1.4f);
+            Material bolt = U.Particle("M_FX_Bolt", U.FxTexture("fx_bolt.png"));
+            bolt.SetColor("_BaseColor", new Color(2.2f, 2.5f, 3.2f, 1f)); // HDR — разряд подхватывает свечение (bloom)
+            EditorUtility.SetDirty(bolt);
+            PS(root, "Bolt", bolt, ps =>
+            {
+                var m = ps.main;
+                m.simulationSpace = ParticleSystemSimulationSpace.Local;
+                m.startLifetime = 0.22f;
+                m.startSize3D = true;
+                m.startSizeX = 3.2f;
+                m.startSizeY = 26f;
+                m.startSizeZ = 1f;
+                m.startColor = new Color(0.9f, 0.96f, 1f, 1f);
+                // Двойной разряд: второй через 0,09 с (Burst() перезаписывает список, поэтому оба сразу).
+                ps.emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)1), new ParticleSystem.Burst(0.09f, (short)1) });
+                ps.transform.localPosition = Vector3.up * 11.5f; // нижний край чуть под землёй — разряд упирается в цель
+                // Разряд выше половины экрана: без этого рендерер ужимает частицу к центру и она «висит» над целью.
+                ps.GetComponent<ParticleSystemRenderer>().maxParticleSize = 4f;
+                ColorOverLife(ps, new Color(1f, 1f, 1f, 1f), new Color(0.6f, 0.8f, 1f, 0f), 0.01f);
+            }, ParticleSystemRenderMode.VerticalBillboard);
+            Flash(root, 7f, new Color(0.75f, 0.88f, 1f, 0.95f), 0.22f);
+            GroundRing(root, 6.5f, new Color(0.7f, 0.86f, 1f, 0.95f), 0.4f);
+            Sparks(root, 30, 6f, 13f, Storm, 0.4f, 1f);
+            DustPuff(root, 14, 1f, 4.5f, 1.3f, 0.8f);
             return root;
         }
 

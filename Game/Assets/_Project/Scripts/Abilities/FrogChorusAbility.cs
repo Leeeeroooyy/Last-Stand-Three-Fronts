@@ -58,9 +58,9 @@ namespace LastStand.Abilities
             var frogs = new GameObject[count];
             for (int i = 0; i < count; i++)
             {
-                Vector2 r = Random.insideUnitCircle * (radius * 0.85f);
+                Vector2 r = MatchRandom.InsideUnitCircle() * (radius * 0.85f);
                 targets[i] = AbilityEffects.OnGround(center + new Vector3(r.x, 0f, r.y));
-                times[i] = total * (1f - flightTimeSpread * Random.value);
+                times[i] = total * (1f - flightTimeSpread * MatchRandom.Value);
                 Vector3 dir = CombatMath.Flat(targets[i] - start);
                 Quaternion rot = dir.sqrMagnitude > 0.0001f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 frogs[i] = frogVfx != null ? VfxPool.Spawn(frogVfx, start, rot) : null;

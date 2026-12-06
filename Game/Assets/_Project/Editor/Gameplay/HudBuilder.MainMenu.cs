@@ -163,17 +163,32 @@ namespace LastStand.EditorTools.Gameplay
             var abilityButtons = new Button[4];
             for (int i = 0; i < 4; i++)
             {
-                Image slot = Img(d, "Ability" + i, "slot_frame.png", Color.white, new Vector2(-150f + i * 100f, -120f), new Vector2(88f, 88f), raycast: true);
+                // Тот же слот, что в HUD матча: квадратная иконка в золотой рамке, клавиша на плашке.
+                const float size = 86f;
+                Image slot = Img(d, "Ability" + i, "ability_plate.png", new Color(0.07f, 0.06f, 0.05f, 1f),
+                    new Vector2(-153f + i * 102f, -120f), new Vector2(size, size), raycast: true);
+                Img(slot.transform, "Glow", "ability_halo.png", new Color(1f, 0.86f, 0.55f, 0f), Vector2.zero,
+                    new Vector2(size * 1.45f, size * 1.45f));
+                Image mask = Img(slot.transform, "IconMask", "ability_plate.png", Color.white, Vector2.zero, new Vector2(size, size));
+                mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+                Image icon = Img(mask.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(size * 0.86f, size * 0.86f));
+                icon.preserveAspect = true;
+                Image slotFrame = Img(slot.transform, "Frame", "ability_frame.png", Color.white, Vector2.zero, new Vector2(size, size));
+                Image keyBadge = Img(slot.transform, "KeyBadge", "ability_key.png", Color.white,
+                    new Vector2(-size * 0.5f + 11f, size * 0.5f - 7f), new Vector2(30f, 21f));
+                Txt(keyBadge.transform, "Key", LastStand.Abilities.HeroAbilities.Hotkey(i), nameFont, null, 13.5f, Theme.goldLight,
+                    TextAlignmentOptions.Center, new Vector2(0f, 0.5f), new Vector2(30f, 21f));
+
                 var b = slot.gameObject.AddComponent<Button>();
+                b.targetGraphic = slotFrame;
                 ColorBlock cb = b.colors;
-                cb.highlightedColor = new Color(1.25f, 1.15f, 0.95f, 1f);
+                cb.normalColor = new Color(0.82f, 0.8f, 0.78f, 1f);
+                cb.highlightedColor = Color.white;
+                cb.selectedColor = new Color(0.82f, 0.8f, 0.78f, 1f);
+                cb.pressedColor = new Color(1f, 0.92f, 0.75f, 1f);
                 cb.disabledColor = new Color(0.4f, 0.4f, 0.45f, 0.6f);
-                cb.colorMultiplier = 1.2f;
+                cb.colorMultiplier = 1f;
                 b.colors = cb;
-                Image icon = Img(slot.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(64f, 64f));
-                icon.transform.SetAsFirstSibling();
-                Txt(slot.transform, "Key", LastStand.Abilities.HeroAbilities.Hotkey(i), titleFont, null, 15f, Theme.goldLight,
-                    TextAlignmentOptions.Center, new Vector2(0f, -54f), new Vector2(40f, 20f));
                 abilityButtons[i] = b;
             }
             TextMeshProUGUI abilityName = Txt(d, "AbilityName", "", titleFont, null, 20f, Theme.goldLight, TextAlignmentOptions.Center,

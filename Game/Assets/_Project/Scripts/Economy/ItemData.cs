@@ -46,6 +46,10 @@ namespace LastStand.Economy
         [Tooltip("Сколько зарядов в одной покупке.")]
         [Min(1)] public int chargesPerPurchase = 1;
 
+        [Header("Свиток телепортации")]
+        [Tooltip("Покупка кладёт свиток в отдельный слот телепортации (не в инвентарь).")]
+        public bool teleportScroll;
+
         public bool IsConsumable => category == ItemCategory.Consumable;
 
         /// <summary>Текст подсказки: описание, прибавки, эффект расходника.</summary>

@@ -10,7 +10,8 @@ namespace LastStand.Controls
     /// Клавиши для тестирования (только в редакторе и отладочных сборках):
     /// F5 — полное здоровье, мана и сброс перезарядок героя; F6 — убить своего героя (проверка возрождения);
     /// F7 — +1000 золота; F8 — +1 уровень героя;
-    /// F9 — разрушить вражеский Ancient (проверка победы); F10 — свой Ancient (проверка поражения).
+    /// F9 — разрушить вражеский Ancient (проверка победы); F10 — свой Ancient (проверка поражения);
+    /// F11 — следующая погода (ясно → дождь → туман → гроза).
     /// </summary>
     public sealed class DevCheats : MonoBehaviour
     {
@@ -28,9 +29,9 @@ namespace LastStand.Controls
             if (kb == null || match == null)
                 return;
 
-            if (kb.f5Key.wasPressedThisFrame && match.PlayerHero != null)
+            if (kb.f5Key.wasPressedThisFrame && match.LocalHero != null)
             {
-                Unit hero = match.PlayerHero;
+                Unit hero = match.LocalHero;
                 hero.Heal(hero.MaxHealth);
                 hero.RestoreMana(hero.MaxMana);
                 var abilities = hero.GetComponent<HeroAbilities>();
@@ -40,15 +41,15 @@ namespace LastStand.Controls
                 Debug.Log("[Cheat] Герой восстановлен, перезарядки сброшены.");
             }
 
-            if (kb.f6Key.wasPressedThisFrame && match.PlayerHero != null && match.PlayerHero.IsAlive)
+            if (kb.f6Key.wasPressedThisFrame && match.LocalHero != null && match.LocalHero.IsAlive)
             {
-                match.PlayerHero.Kill();
+                match.LocalHero.Kill();
                 Debug.Log("[Cheat] Герой убит (проверка возрождения).");
             }
 
-            if (match.PlayerHero != null)
+            if (match.LocalHero != null)
             {
-                var progression = match.PlayerHero.GetComponent<Heroes.HeroProgression>();
+                var progression = match.LocalHero.GetComponent<Heroes.HeroProgression>();
                 if (progression != null && kb.f7Key.wasPressedThisFrame)
                 {
                     progression.AddGold(1000);
@@ -61,9 +62,15 @@ namespace LastStand.Controls
                 }
             }
             if (kb.f9Key.wasPressedThisFrame)
-                DestroyAncient(CombatMath.Opponent(match.PlayerTeam));
+                DestroyAncient(CombatMath.Opponent(match.LocalTeam));
             if (kb.f10Key.wasPressedThisFrame)
-                DestroyAncient(match.PlayerTeam);
+                DestroyAncient(match.LocalTeam);
+            if (kb.f11Key.wasPressedThisFrame && WeatherSystem.Instance != null)
+            {
+                var next = (WeatherKind)(((int)WeatherSystem.Instance.Current + 1) % 4);
+                WeatherSystem.Instance.Force(next);
+                Debug.Log($"[Cheat] Погода: {next}.");
+            }
         }
 
         private static void DestroyAncient(Map.TeamSide side)

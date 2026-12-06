@@ -154,6 +154,7 @@ namespace LastStand.UI
                     KeyRow("CAMERA DOWN", GameAction.CameraDown);
                     KeyRow("CAMERA LEFT", GameAction.CameraLeft);
                     KeyRow("CAMERA RIGHT", GameAction.CameraRight);
+                    KeyRow("TOWN PORTAL SCROLL", GameAction.Teleport);
                     Info("MOVE / ATTACK", "RIGHT CLICK");
                     Info("CONFIRM / CANCEL TARGET", "LEFT CLICK  /  RIGHT CLICK");
                     Info("LEARN ABILITY", "CTRL + ABILITY KEY");

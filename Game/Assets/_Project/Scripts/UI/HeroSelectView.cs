@@ -75,7 +75,7 @@ namespace LastStand.UI
         {
             for (int i = 0; i < abilityButtons.Length; i++)
             {
-                Transform key = abilityButtons[i].transform.Find("Key");
+                Transform key = FindDeep(abilityButtons[i].transform, "Key");
                 if (key != null && key.TryGetComponent(out TMP_Text text))
                     text.SetText(HeroAbilities.Hotkey(i));
             }
@@ -131,7 +131,7 @@ namespace LastStand.UI
             for (int i = 0; i < abilityButtons.Length; i++)
             {
                 AbilityDefinition def = ok && entry.hero.abilities != null && i < entry.hero.abilities.Length ? entry.hero.abilities[i] : null;
-                var icon = abilityButtons[i].transform.Find("Icon").GetComponent<Image>();
+                var icon = FindDeep(abilityButtons[i].transform, "Icon").GetComponent<Image>();
                 icon.sprite = def != null ? def.icon : null;
                 icon.enabled = def != null;
                 abilityButtons[i].interactable = def != null;
@@ -142,8 +142,34 @@ namespace LastStand.UI
             lockInLabel.SetText(ok ? "LOCK IN" : "LOCKED");
         }
 
+        /// <summary>Дочерний объект на любой глубине (иконка лежит внутри маски, клавиша — внутри плашки).</summary>
+        private static Transform FindDeep(Transform root, string name)
+        {
+            if (root.name == name) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindDeep(root.GetChild(i), name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        /// <summary>Выбранная способность светится, как способность в прицеливании в HUD матча.</summary>
+        private void HighlightAbility(int selectedSlot)
+        {
+            for (int i = 0; i < abilityButtons.Length; i++)
+            {
+                Transform glow = FindDeep(abilityButtons[i].transform, "Glow");
+                if (glow == null || !glow.TryGetComponent(out Image img)) continue;
+                Color c = img.color;
+                c.a = i == selectedSlot && abilityButtons[i].interactable ? 0.7f : 0f;
+                img.color = c;
+            }
+        }
+
         private void ShowAbility(int slot)
         {
+            HighlightAbility(slot);
             AbilityDefinition def = selected != null && selected.Available && selected.hero.abilities != null &&
                                     slot < selected.hero.abilities.Length ? selected.hero.abilities[slot] : null;
             if (def == null)
