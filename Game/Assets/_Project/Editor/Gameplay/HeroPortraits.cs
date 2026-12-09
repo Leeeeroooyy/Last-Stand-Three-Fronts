@@ -55,6 +55,12 @@ namespace LastStand.EditorTools.Gameplay
                 Key = "cantor", Model = "Barbarian", Texture = "barbarian_texture.png", Keep = new[] { "1H_Axe", "Barbarian_Round_Shield" },
                 Side = Side.Dawn, Rim = new Color(0.5f, 1f, 0.66f), Yaw = 24f, Material = "M_KK_Cantor", Tint = new Color(0.82f, 0.95f, 0.86f)
             },
+            // Ignara — модель Mage (как у Lyra), но со своим тёплым оттенком (как в игре) и огненным контровым светом.
+            new Spec
+            {
+                Key = "ignara", Model = "Mage", Texture = "mage_texture.png", Keep = new[] { "1H_Wand", "Spellbook_open" },
+                Side = Side.Dawn, Rim = new Color(1f, 0.48f, 0.18f), Yaw = -18f, Material = "M_KK_Ignara", Tint = new Color(1f, 0.84f, 0.74f)
+            },
             new Spec
             {
                 Key = "morrow", Model = "Skeleton_Rogue", Texture = "skeleton_texture.png",

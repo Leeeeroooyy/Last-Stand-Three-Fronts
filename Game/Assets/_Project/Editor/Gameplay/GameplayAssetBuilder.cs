@@ -123,6 +123,9 @@ namespace LastStand.EditorTools.Gameplay
 
                 // Cantor: свой префаб на пересозданном AC_Barbarian и место в списке героев (вместо заготовки Lyra).
                 CantorBuilder.Build();
+                // Vesper и Ignara: Ignara стоит на пересозданном AC_Mage; оба занимают места заготовок Vesper и Kael.
+                VesperBuilder.Build();
+                IgnaraBuilder.Build();
                 BrandingBuilder.Apply();
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");
             }

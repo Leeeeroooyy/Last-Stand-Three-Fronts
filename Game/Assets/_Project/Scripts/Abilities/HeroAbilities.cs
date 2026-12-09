@@ -106,6 +106,10 @@ namespace LastStand.Abilities
                 int level = startLevels != null && i < startLevels.Length ? startLevels[i] : 1;
                 slots[i] = new AbilitySlot(def, level);
             }
+            if (Application.isPlaying)
+                for (int i = 0; i < SlotCount; i++)
+                    if (slots[i].Definition is PassiveAbility passive)
+                        passive.Attach(this, i);
         }
 
         private void Update()
