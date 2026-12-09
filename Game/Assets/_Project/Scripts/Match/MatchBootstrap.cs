@@ -93,7 +93,9 @@ namespace LastStand.Match
             MatchPlayer local = match.AddPlayer(new MatchPlayer
             {
                 Id = NetworkSession.HostPlayerId, Name = NetworkSession.IsServer ? "Host" : "Player",
-                Team = config.playerTeam, IsLocal = true, AutoAttack = GameSettings.AutoAttack
+                // В сетевой игре команду хост выбрал в лобби.
+                Team = NetworkSession.IsServer ? NetworkSession.HostTeam : config.playerTeam,
+                IsLocal = true, AutoAttack = GameSettings.AutoAttack
             });
 
             // Герой с экрана выбора, иначе — герой по умолчанию из конфига (запуск карты напрямую из редактора).

@@ -9,6 +9,7 @@ using LastStand.Heroes;
 using LastStand.Map;
 using LastStand.Match;
 using LastStand.Units;
+using LastStand.Vision;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -97,20 +98,43 @@ namespace LastStand.Net
         // Сервер
         // =====================================================================
 
+        /// <summary>Сколько секунд юнит остаётся «известным» команде после выхода из её обзора (без мигания на краю).</summary>
+        private const float VisionGrace = 1f;
+        private const int TeamCount = 2;
+
+        /// <summary>Событие боя и команды, которым его можно показать (бит 0 — Dawn, бит 1 — Dusk).</summary>
+        private struct PendingEvent
+        {
+            public NetProtocol.GameEvent Event;
+            public byte Mask;
+        }
+
+        private const byte AllTeams = 0b11;
+
         private readonly List<ulong> sendList = new List<ulong>(8);
+        private readonly List<ulong>[] teamClients = { new List<ulong>(3), new List<ulong>(3) };
         private readonly Dictionary<HeroController, Action<string>> errorHooks = new Dictionary<HeroController, Action<string>>();
-        private readonly List<NetProtocol.GameEvent> pendingEvents = new List<NetProtocol.GameEvent>(64);
-        /// <summary>Живые крипы и нейтралы: как их создать (для тех, кто подключится позже).</summary>
+        private readonly List<PendingEvent> pendingEvents = new List<PendingEvent>(64);
+        private readonly List<NetProtocol.GameEvent> eventScratch = new List<NetProtocol.GameEvent>(64);
+        /// <summary>Живые крипы и нейтралы: как их создать у клиента.</summary>
         private readonly Dictionary<int, NetProtocol.GameEvent> spawnedUnits = new Dictionary<int, NetProtocol.GameEvent>(128);
-        private readonly Dictionary<int, float> sentHealth = new Dictionary<int, float>(256);
+        /// <summary>Крипы и нейтралы, которые клиенты команды сейчас знают (им отправлено появление).</summary>
+        private readonly HashSet<int>[] known = { new HashSet<int>(), new HashSet<int>() };
+        /// <summary>Когда команда последний раз видела чужой юнит (Time.unscaledTime).</summary>
+        private readonly Dictionary<int, float>[] lastSeen = { new Dictionary<int, float>(256), new Dictionary<int, float>(256) };
+        private readonly Dictionary<int, float>[] sentHealth = { new Dictionary<int, float>(256), new Dictionary<int, float>(256) };
         private readonly Dictionary<Unit, UnitMotor> motors = new Dictionary<Unit, UnitMotor>(256);
         private readonly List<NetProtocol.UnitState> stateBuffer = new List<NetProtocol.UnitState>(256);
+        private readonly List<int> idScratch = new List<int>(64);
         private readonly NetProtocol.HeroState heroState = new NetProtocol.HeroState();
         private float nextSnapshot;
         private float nextStaticRefresh;
         private float nextHeroStates;
         private float nextWeatherRefresh;
         private bool weatherDirty;
+
+        private static TeamSide SideOf(int team) => team == 0 ? TeamSide.Dawn : TeamSide.Dusk;
+        private static int TeamIndex(TeamSide side) => side == TeamSide.Dawn ? 0 : side == TeamSide.Dusk ? 1 : -1;
 
         private void StartServer()
         {
@@ -175,33 +199,44 @@ namespace LastStand.Net
                 return;
             sendList.Clear();
             sendList.AddRange(session.ReadyClients);
+            teamClients[0].Clear();
+            teamClients[1].Clear();
+            foreach (ulong clientId in sendList)
+            {
+                int team = ClientTeam(clientId);
+                if (team >= 0) teamClients[team].Add(clientId);
+            }
 
             if (weatherDirty || Time.unscaledTime >= nextWeatherRefresh)
             {
                 weatherDirty = false;
                 nextWeatherRefresh = Time.unscaledTime + WeatherRefresh;
                 if (TryMakeWeatherState(out NetProtocol.GameEvent weather))
-                    pendingEvents.Add(weather);
+                    Queue(weather, AllTeams);
+            }
+
+            bool snapshotDue = Time.unscaledTime >= nextSnapshot;
+            if (snapshotDue)
+            {
+                nextSnapshot = Time.unscaledTime + 1f / SnapshotRate;
+                // Кто кого видит — до отправки событий: появление крипа должно уйти раньше снимка с ним.
+                UpdateKnowledge();
             }
 
             // События — каждый кадр (порядок важен: появление крипа раньше его первой атаки).
-            if (pendingEvents.Count > 0)
-            {
-                if (sendList.Count > 0)
-                    SendEvents(sendList, pendingEvents);
-                pendingEvents.Clear();
-            }
+            FlushEvents();
 
             if (sendList.Count == 0)
                 return;
 
-            if (Time.unscaledTime >= nextSnapshot)
+            if (snapshotDue)
             {
-                nextSnapshot = Time.unscaledTime + 1f / SnapshotRate;
                 bool refreshStatic = Time.unscaledTime >= nextStaticRefresh;
                 if (refreshStatic)
                     nextStaticRefresh = Time.unscaledTime + StaticRefresh;
-                SendSnapshot(sendList, refreshStatic);
+                for (int team = 0; team < TeamCount; team++)
+                    if (teamClients[team].Count > 0)
+                        SendSnapshot(teamClients[team], team, refreshStatic, broadcast: true);
             }
 
             if (Time.unscaledTime >= nextHeroStates)
@@ -210,6 +245,100 @@ namespace LastStand.Net
                 foreach (ulong clientId in sendList)
                     SendHeroStates(clientId);
             }
+        }
+
+        /// <summary>Номер команды клиента (0 — Dawn, 1 — Dusk), -1 — ещё нет героя.</summary>
+        private int ClientTeam(ulong clientId)
+        {
+            MatchPlayer player = match.PlayerById(NetworkSession.PlayerIdOf(clientId));
+            return player != null ? TeamIndex(player.Team) : -1;
+        }
+
+        // ---------- Туман войны: кто что видит ----------
+
+        /// <summary>Команда видит юнит сейчас: свой — всегда, чужой — по сетке тумана сервера.</summary>
+        private static bool Sees(int team, Unit u)
+        {
+            TeamSide side = SideOf(team);
+            if (u.Team == side)
+                return true;
+            FogOfWar fog = FogOfWar.Instance;
+            return fog == null || fog.IsUnitVisibleTo(side, u);
+        }
+
+        /// <summary>Юнит можно показывать команде: виден сейчас или был виден меньше VisionGrace назад.</summary>
+        private bool Relevant(int team, Unit u)
+        {
+            if (u == null)
+                return false;
+            if (Sees(team, u))
+                return true;
+            return lastSeen[team].TryGetValue(u.Id, out float seen) && Time.unscaledTime - seen < VisionGrace;
+        }
+
+        private byte MaskOf(Unit u)
+        {
+            byte mask = 0;
+            for (int team = 0; team < TeamCount; team++)
+                if (Relevant(team, u))
+                    mask |= (byte)(1 << team);
+            return mask;
+        }
+
+        /// <summary>
+        /// Обновляет, кого видит каждая команда. Крипы и нейтралы, вошедшие в обзор, появляются у клиентов
+        /// команды; вышедшие из обзора — удаляются (клиент не знает, где они). Героев и постройки клиент
+        /// знает всегда, но их положение и здоровье приходят, только пока они видны.
+        /// </summary>
+        private void UpdateKnowledge()
+        {
+            float now = Time.unscaledTime;
+            IReadOnlyList<Unit> all = UnitRegistry.All;
+            for (int team = 0; team < TeamCount; team++)
+            {
+                TeamSide side = SideOf(team);
+                Dictionary<int, float> seen = lastSeen[team];
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Unit u = all[i];
+                    if (u != null && u.Id != 0 && u.Team != side && Sees(team, u))
+                        seen[u.Id] = now;
+                }
+
+                HashSet<int> set = known[team];
+                byte bit = (byte)(1 << team);
+                foreach (var pair in spawnedUnits)
+                {
+                    Unit u = UnitRegistry.Find(pair.Key);
+                    if (u == null || !u.IsAlive || set.Contains(pair.Key) || !Relevant(team, u))
+                        continue;
+                    set.Add(pair.Key);
+                    Queue(CurrentSpawn(pair.Value, u), bit);
+                }
+
+                idScratch.Clear();
+                foreach (int id in set)
+                {
+                    Unit u = UnitRegistry.Find(id);
+                    if (u == null || !u.IsAlive || !Relevant(team, u))
+                        idScratch.Add(id);
+                }
+                foreach (int id in idScratch)
+                {
+                    set.Remove(id);
+                    Unit u = UnitRegistry.Find(id);
+                    // Мёртвых убирает событие смерти, здесь — только ушедших в туман.
+                    if (u != null && u.IsAlive)
+                        Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Despawn, Unit = id }, bit);
+                }
+            }
+        }
+
+        private static NetProtocol.GameEvent CurrentSpawn(NetProtocol.GameEvent e, Unit u)
+        {
+            e.Point = u.transform.position;
+            e.F = u.transform.eulerAngles.y;
+            return e;
         }
 
         // ---------- Подключения ----------
@@ -224,9 +353,11 @@ namespace LastStand.Net
             MatchPlayer player = match.PlayerById(playerId);
             if (player == null)
             {
+                // Команду выбрали в лобби; без лобби (подключение посреди матча) — туда, где меньше людей.
+                TeamSide team = info.Team == TeamSide.Dawn || info.Team == TeamSide.Dusk ? info.Team : PickTeam();
                 player = match.AddPlayer(new MatchPlayer
                 {
-                    Id = playerId, Name = info.PlayerName, Team = PickTeam(), IsLocal = false
+                    Id = playerId, Name = info.PlayerName, Team = team, IsLocal = false
                 });
                 HeroDefinition def = MatchSetup.FindHero(info.HeroName);
                 if (def == null && match.Config != null) def = match.Config.playerHero;
@@ -243,25 +374,28 @@ namespace LastStand.Net
                 if (other != clientId && player.Hero != null)
                     SendSpawn(other, player, false);
 
-            // Мир на момент подключения: крипы, нейтралы, погода. Смерти построек и героев клиент
-            // увидит по первым снимкам.
-            var world = new List<NetProtocol.GameEvent>(spawnedUnits.Count + 1);
-            foreach (var pair in spawnedUnits)
+            // Мир на момент подключения: крипы и нейтралы, которых видит его команда, погода.
+            // Смерти построек и героев клиент увидит по первым снимкам.
+            int clientTeam = TeamIndex(player.Team);
+            eventScratch.Clear();
+            if (clientTeam >= 0)
             {
-                Unit u = UnitRegistry.Find(pair.Key);
-                if (u == null || !u.IsAlive)
-                    continue;
-                NetProtocol.GameEvent e = pair.Value;
-                e.Point = u.transform.position;
-                e.F = u.transform.eulerAngles.y;
-                world.Add(e);
+                foreach (var pair in spawnedUnits)
+                {
+                    Unit u = UnitRegistry.Find(pair.Key);
+                    if (u == null || !u.IsAlive || !Relevant(clientTeam, u))
+                        continue;
+                    known[clientTeam].Add(pair.Key);
+                    eventScratch.Add(CurrentSpawn(pair.Value, u));
+                }
             }
             if (TryMakeWeatherState(out NetProtocol.GameEvent weather))
-                world.Add(weather);
+                eventScratch.Add(weather);
             var single = new List<ulong>(1) { clientId };
-            if (world.Count > 0)
-                SendEvents(single, world);
-            SendSnapshot(single, refreshStatic: true, broadcast: false);
+            if (eventScratch.Count > 0)
+                SendEvents(single, eventScratch);
+            if (clientTeam >= 0)
+                SendSnapshot(single, clientTeam, refreshStatic: true, broadcast: false);
             SendHeroStates(clientId);
         }
 
@@ -270,7 +404,7 @@ namespace LastStand.Net
             MatchPlayer player = match.PlayerById(NetworkSession.PlayerIdOf(clientId));
             if (player == null || player.Hero == null)
                 return;
-            // Герой остаётся на карте и стоит на месте (переподключение — шаг 5).
+            // Герой остаётся на карте и стоит на месте (переподключения пока нет).
             var controller = player.Hero.GetComponent<HeroController>();
             if (controller != null) controller.IssueStop();
             Debug.Log($"[Net] {player} вышел из игры, его герой остановлен.");
@@ -278,7 +412,7 @@ namespace LastStand.Net
 
         private void OnCommand(ulong clientId, PlayerCommand command) => PlayerCommandExecutor.Execute(command);
 
-        /// <summary>Команда с меньшим числом людей; при равенстве — Dusk (хост играет за Dawn).</summary>
+        /// <summary>Команда с меньшим числом людей; при равенстве — Dusk.</summary>
         private TeamSide PickTeam()
         {
             int dawn = 0, dusk = 0;
@@ -293,6 +427,19 @@ namespace LastStand.Net
         private void SendSpawn(ulong clientId, MatchPlayer player, bool isYou)
         {
             Unit hero = player.Hero;
+            Vector3 position = hero.transform.position;
+            float yaw = hero.transform.eulerAngles.y;
+            // Где сейчас вражеский герой в тумане, клиенту знать не положено: ставим его у своего фонтана.
+            int team = ClientTeam(clientId);
+            if (team >= 0 && !Relevant(team, hero))
+            {
+                Transform spawn = match.GetHeroSpawn(player.Team);
+                if (spawn != null)
+                {
+                    position = spawn.position;
+                    yaw = spawn.eulerAngles.y;
+                }
+            }
             using FastBufferWriter writer = NetProtocol.NewWriter(128);
             NetProtocol.Write(writer, new NetProtocol.HeroSpawn
             {
@@ -302,18 +449,40 @@ namespace LastStand.Net
                 IsYou = isYou,
                 HeroName = player.HeroDefinition != null ? player.HeroDefinition.heroName : string.Empty,
                 PlayerName = player.Name,
-                Position = hero.transform.position,
-                Yaw = hero.transform.eulerAngles.y
+                Position = position,
+                Yaw = yaw
             });
             NetworkSession.Instance.SendToClient(clientId, NetProtocol.Spawn, writer);
         }
 
         // ---------- События боя ----------
 
-        private void Queue(in NetProtocol.GameEvent e)
+        private void Queue(in NetProtocol.GameEvent e, byte mask)
         {
-            if (NetworkSession.Instance != null && NetworkSession.Instance.ReadyClients.Count > 0)
-                pendingEvents.Add(e);
+            if (mask != 0 && NetworkSession.Instance != null && NetworkSession.Instance.ReadyClients.Count > 0)
+                pendingEvents.Add(new PendingEvent { Event = e, Mask = mask });
+        }
+
+        /// <summary>Событие юнита — командам, которые его видят.</summary>
+        private void QueueFor(Unit u, in NetProtocol.GameEvent e) => Queue(e, MaskOf(u));
+
+        private void FlushEvents()
+        {
+            if (pendingEvents.Count == 0)
+                return;
+            for (int team = 0; team < TeamCount; team++)
+            {
+                if (teamClients[team].Count == 0)
+                    continue;
+                eventScratch.Clear();
+                byte bit = (byte)(1 << team);
+                for (int i = 0; i < pendingEvents.Count; i++)
+                    if ((pendingEvents[i].Mask & bit) != 0)
+                        eventScratch.Add(pendingEvents[i].Event);
+                if (eventScratch.Count > 0)
+                    SendEvents(teamClients[team], eventScratch);
+            }
+            pendingEvents.Clear();
         }
 
         private void OnCreepSpawned(Unit unit, bool melee, TeamSide side, bool mega)
@@ -325,8 +494,7 @@ namespace LastStand.Net
                 A = (byte)(melee ? 1 : 0), Team = (byte)side, Flag = mega,
                 Point = unit.transform.position, F = unit.transform.eulerAngles.y
             };
-            spawnedUnits[unit.Id] = e;
-            Queue(e);
+            OnReplicableSpawned(unit, e);
         }
 
         private void OnNeutralSpawned(Unit unit, int campTypeIndex, int specIndex)
@@ -339,43 +507,79 @@ namespace LastStand.Net
                 A = (byte)campTypeIndex, B = (byte)specIndex, Team = (byte)TeamSide.Neutral,
                 Point = unit.transform.position, F = unit.transform.eulerAngles.y
             };
+            OnReplicableSpawned(unit, e);
+        }
+
+        private void OnReplicableSpawned(Unit unit, in NetProtocol.GameEvent e)
+        {
             spawnedUnits[unit.Id] = e;
-            Queue(e);
+            // Свои крипы команда знает сразу; чужих и нейтралов — когда увидит (UpdateKnowledge).
+            byte mask = 0;
+            for (int team = 0; team < TeamCount; team++)
+            {
+                if (!Sees(team, unit))
+                    continue;
+                known[team].Add(unit.Id);
+                mask |= (byte)(1 << team);
+            }
+            Queue(e, mask);
         }
 
         private void OnUnitUnregistered(Unit unit)
         {
-            // Удаление живого крипа (смерть клиент обработает сам: тело исчезнет по своему таймеру).
-            if (unit != null && spawnedUnits.Remove(unit.Id))
-                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Despawn, Unit = unit.Id });
-            if (unit != null)
+            if (unit == null)
+                return;
+            // Удаление живого крипа — тем, кто его знает (смерть клиент обработает сам: тело исчезнет по таймеру).
+            if (spawnedUnits.Remove(unit.Id))
             {
-                sentHealth.Remove(unit.Id);
-                motors.Remove(unit);
+                byte mask = 0;
+                for (int team = 0; team < TeamCount; team++)
+                    if (known[team].Remove(unit.Id))
+                        mask |= (byte)(1 << team);
+                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Despawn, Unit = unit.Id }, mask);
             }
+            for (int team = 0; team < TeamCount; team++)
+            {
+                sentHealth[team].Remove(unit.Id);
+                lastSeen[team].Remove(unit.Id);
+            }
+            motors.Remove(unit);
         }
 
         private void OnUnitDied(Unit unit, Unit killer)
         {
             if (unit == null) return;
-            spawnedUnits.Remove(unit.Id);
-            Queue(new NetProtocol.GameEvent
+            var e = new NetProtocol.GameEvent
             {
                 Type = NetProtocol.EventType.Died, Unit = unit.Id, Other = killer != null ? killer.Id : 0
-            });
+            };
+            if (spawnedUnits.Remove(unit.Id))
+            {
+                // Крип или нейтрал: смерть видят только те, кто его знает.
+                byte mask = 0;
+                for (int team = 0; team < TeamCount; team++)
+                    if (known[team].Remove(unit.Id))
+                        mask |= (byte)(1 << team);
+                Queue(e, mask);
+            }
+            else
+            {
+                // Смерть героя и разрушение постройки — известны всем (счёт, таймер возрождения).
+                Queue(e, AllTeams);
+            }
         }
 
         private void OnUnitRevived(Unit unit)
         {
             if (unit != null)
-                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Revived, Unit = unit.Id });
+                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Revived, Unit = unit.Id }, AllTeams);
         }
 
         private void OnWindupStarted(UnitAttack attack, Unit target, float windup)
         {
             Unit unit = attack != null ? attack.GetComponent<Unit>() : null;
             if (unit == null || target == null) return;
-            Queue(new NetProtocol.GameEvent
+            QueueFor(unit, new NetProtocol.GameEvent
             {
                 Type = NetProtocol.EventType.AttackStart, Unit = unit.Id, Other = target.Id, F = windup
             });
@@ -385,21 +589,21 @@ namespace LastStand.Net
         {
             Unit unit = attack != null ? attack.GetComponent<Unit>() : null;
             if (unit != null)
-                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.AttackCancel, Unit = unit.Id });
+                QueueFor(unit, new NetProtocol.GameEvent { Type = NetProtocol.EventType.AttackCancel, Unit = unit.Id });
         }
 
         private void OnCastBegan(HeroController hero, int slot)
         {
             Unit unit = hero != null ? hero.GetComponent<Unit>() : null;
             if (unit == null || slot < 0 || slot > byte.MaxValue) return;
-            Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.CastBegan, Unit = unit.Id, A = (byte)slot });
+            QueueFor(unit, new NetProtocol.GameEvent { Type = NetProtocol.EventType.CastBegan, Unit = unit.Id, A = (byte)slot });
         }
 
         private void OnAbilityCommitted(HeroAbilities abilities, int slot, Unit target, Vector3 point)
         {
             Unit unit = abilities != null ? abilities.GetComponent<Unit>() : null;
             if (unit == null || slot < 0 || slot >= abilities.Count) return;
-            Queue(new NetProtocol.GameEvent
+            QueueFor(unit, new NetProtocol.GameEvent
             {
                 Type = NetProtocol.EventType.Cast, Unit = unit.Id, A = (byte)slot,
                 B = (byte)Mathf.Clamp(abilities[slot].Level, 0, byte.MaxValue),
@@ -411,7 +615,7 @@ namespace LastStand.Net
         {
             Unit unit = teleport != null ? teleport.GetComponent<Unit>() : null;
             if (unit == null) return;
-            Queue(new NetProtocol.GameEvent
+            QueueFor(unit, new NetProtocol.GameEvent
             {
                 Type = NetProtocol.EventType.TeleportBegin, Unit = unit.Id, Point = teleport.Destination, F = teleport.ChannelTime
             });
@@ -423,8 +627,9 @@ namespace LastStand.Net
         private void QueueTeleportEnd(HeroTeleport teleport, bool arrived)
         {
             Unit unit = teleport != null ? teleport.GetComponent<Unit>() : null;
+            // Конец канала — всем, кто мог видеть его начало (иначе у них останется висеть эффект).
             if (unit != null)
-                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.TeleportEnd, Unit = unit.Id, Flag = arrived });
+                Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.TeleportEnd, Unit = unit.Id, Flag = arrived }, AllTeams);
         }
 
         // Next выбирается после события смены, поэтому состояние погоды отправляется в конце кадра.
@@ -437,12 +642,12 @@ namespace LastStand.Net
             Queue(new NetProtocol.GameEvent
             {
                 Type = NetProtocol.EventType.WeatherWarning, B = (byte)next, F = weather.NextChangeTime
-            });
+            }, AllTeams);
         }
 
         private void OnLightningMarked(Vector3 point, float delay)
         {
-            Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Lightning, Point = point, F = delay });
+            Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Lightning, Point = point, F = delay }, AllTeams);
         }
 
         private static bool TryMakeWeatherState(out NetProtocol.GameEvent e)
@@ -490,15 +695,17 @@ namespace LastStand.Net
         // ---------- Снимки мира ----------
 
         /// <summary>
-        /// Снимок мира частями. refreshStatic — включить и неподвижные юниты без изменений;
-        /// broadcast — снимок для всех (запоминаем отправленное здоровье построек), иначе — одному новому клиенту.
+        /// Снимок мира для клиентов одной команды, частями. В снимок попадают свои юниты и чужие, которые
+        /// команда видит (туман войны считает сервер). refreshStatic — включить и постройки без изменений;
+        /// broadcast — снимок для всей команды (запоминаем отправленное здоровье), иначе — одному новому клиенту.
         /// </summary>
-        private void SendSnapshot(IReadOnlyList<ulong> clients, bool refreshStatic, bool broadcast = true)
+        private void SendSnapshot(IReadOnlyList<ulong> clients, int team, bool refreshStatic, bool broadcast)
         {
             NetworkSession session = NetworkSession.Instance;
             if (session == null || clients.Count == 0)
                 return;
 
+            Dictionary<int, float> healthCache = sentHealth[team];
             stateBuffer.Clear();
             IReadOnlyList<Unit> all = UnitRegistry.All;
             for (int i = 0; i < all.Count; i++)
@@ -506,14 +713,18 @@ namespace LastStand.Net
                 Unit u = all[i];
                 if (u == null || u.Id == 0)
                     continue;
+                // Крипы и нейтралы — только те, о которых команде сообщено; остальные — пока видны.
+                bool include = spawnedUnits.ContainsKey(u.Id) ? known[team].Contains(u.Id) : Relevant(team, u);
+                if (!include)
+                    continue;
                 if (!motors.TryGetValue(u, out UnitMotor motor))
                     motors[u] = motor = u.GetComponent<UnitMotor>();
                 bool moves = motor != null;
                 // Неподвижные (постройки) — только при изменении здоровья или раз в StaticRefresh.
-                if (!moves && !refreshStatic && sentHealth.TryGetValue(u.Id, out float last) && Mathf.Approximately(last, u.Health))
+                if (!moves && !refreshStatic && healthCache.TryGetValue(u.Id, out float last) && Mathf.Approximately(last, u.Health))
                     continue;
                 if (broadcast)
-                    sentHealth[u.Id] = u.Health;
+                    healthCache[u.Id] = u.Health;
 
                 var flags = NetProtocol.StateFlags.None;
                 if (u.IsAlive) flags |= NetProtocol.StateFlags.Alive;

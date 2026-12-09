@@ -1,6 +1,7 @@
 using System.Collections;
 using LastStand.Audio;
 using LastStand.Core;
+using LastStand.Map;
 using LastStand.Match;
 using LastStand.Net;
 using TMPro;
@@ -13,8 +14,9 @@ namespace LastStand.UI
 {
     /// <summary>
     /// Стартовое меню: «Играть» → выбор героя → загрузка карты с затемнением; настройки; авторы; выход.
-    /// Сетевая игра: «Host game» (этот компьютер — сервер) и «Join by IP» → выбор героя → запуск/подключение.
-    /// Кнопки сети и поле адреса создаются в коде по образцу кнопок меню (префаб не меняется).
+    /// Сетевая игра: «Host game» (этот компьютер — сервер) и «Join by IP» → выбор героя → лобби 3×3
+    /// (команды, смена героя) → хост начинает матч, все грузят карту.
+    /// Кнопки сети, поле адреса и лобби создаются в коде по образцу кнопок меню (префаб не меняется).
     /// Esc возвращает на главную колонку, Enter — дальше (к выбору героя / в бой).
     /// </summary>
     public sealed class MainMenuView : MonoBehaviour
@@ -47,6 +49,8 @@ namespace LastStand.UI
         private bool connecting;
         private float connectDeadline;
         private const float ConnectTimeout = 15f;
+        private LobbyView lobby;
+        private bool inLobby;
 
         private void Awake()
         {
@@ -61,13 +65,14 @@ namespace LastStand.UI
             if (loadingText != null) loadingText.alpha = 0f;
 
             BuildNetworkControls();
+            BuildLobby();
             play.onClick.AddListener(OpenSolo);
             settings.onClick.AddListener(() => Open(settingsView.Group));
             credits.onClick.AddListener(() => Open(creditsGroup));
             quit.onClick.AddListener(Quit);
             creditsBack.onClick.AddListener(() => Open(mainGroup));
             settingsView.BackButton.onClick.AddListener(() => Open(mainGroup));
-            heroSelect.BackButton.onClick.AddListener(() => Open(mainGroup));
+            heroSelect.BackButton.onClick.AddListener(() => Open(inLobby ? lobby.Group : mainGroup));
             heroSelect.LockInButton.onClick.AddListener(StartMatch);
         }
 
@@ -84,6 +89,7 @@ namespace LastStand.UI
         {
             NetworkSession.Connected -= OnNetConnected;
             NetworkSession.Disconnected -= OnNetDisconnected;
+            NetworkSession.MatchStarting -= OnNetMatchStarting;
         }
 
         private void Update()
@@ -103,11 +109,15 @@ namespace LastStand.UI
             if (kb == null || loading || KeyBindings.BlocksInput || typing)
                 return;
             if (kb.escapeKey.wasPressedThisFrame && current != mainGroup)
-                Open(mainGroup);
+            {
+                if (current == lobby.Group) LeaveLobby();
+                else Open(inLobby ? lobby.Group : mainGroup);
+            }
             else if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
             {
                 if (current == mainGroup) OpenSolo();
                 else if (current == heroSelect.Group) StartMatch();
+                else if (current == lobby.Group && NetworkSession.IsServer) StartLobbyMatch();
             }
         }
 
@@ -134,7 +144,7 @@ namespace LastStand.UI
         /// <summary>Мгновенно показывает одну панель и скрывает остальные.</summary>
         private void SnapTo(CanvasGroup visible)
         {
-            foreach (CanvasGroup g in new[] { mainGroup, heroSelect.Group, settingsView.Group, creditsGroup })
+            foreach (CanvasGroup g in new[] { mainGroup, heroSelect.Group, settingsView.Group, creditsGroup, lobby.Group })
             {
                 SetVisible(g, g == visible, instant: true);
                 g.transform.localScale = Vector3.one;
@@ -176,6 +186,14 @@ namespace LastStand.UI
         {
             if (loading || !heroSelect.Confirm())
                 return;
+            // Уже в лобби: «Lock in» меняет героя и возвращает в лобби.
+            if (inLobby)
+            {
+                if (MatchSetup.SelectedHero != null)
+                    NetworkSession.RequestHero(MatchSetup.SelectedHero.heroName);
+                Open(lobby.Group);
+                return;
+            }
             loading = true;
             Click();
 
@@ -188,14 +206,17 @@ namespace LastStand.UI
                         ShowStatus(hostError.ToUpperInvariant());
                         return;
                     }
-                    StartCoroutine(LoadMatch());
+                    loading = false;
+                    EnterLobby();
                     break;
 
                 case MatchMode.Client:
                     NetworkSession.Connected -= OnNetConnected;
                     NetworkSession.Disconnected -= OnNetDisconnected;
+                    NetworkSession.MatchStarting -= OnNetMatchStarting;
                     NetworkSession.Connected += OnNetConnected;
                     NetworkSession.Disconnected += OnNetDisconnected;
+                    NetworkSession.MatchStarting += OnNetMatchStarting;
                     if (!NetworkSession.StartClient(MatchSetup.JoinAddress, MatchSetup.SelectedHero.heroName,
                             string.Empty, out string joinError))
                     {
@@ -229,7 +250,7 @@ namespace LastStand.UI
         {
             if (loading) return;
             MatchSetup.Mode = MatchMode.Host;
-            ShowStatus($"HOST: PICK A HERO, THEN LOCK IN  ·  PORT {MatchSetup.DefaultPort}");
+            ShowStatus($"HOST: PICK A HERO, THEN LOCK IN — PLAYERS GATHER IN THE LOBBY  ·  PORT {MatchSetup.DefaultPort}");
             Open(heroSelect.Group);
         }
 
@@ -255,15 +276,84 @@ namespace LastStand.UI
             if (!connecting)
                 return;
             connecting = false;
-            ShowStatus("CONNECTED");
-            StartCoroutine(LoadMatch());
+            loading = false;
+            if (current != null) current.interactable = true;
+            EnterLobby();
         }
 
         private void OnNetDisconnected(string reason)
         {
-            if (!connecting)
+            string text = string.IsNullOrEmpty(reason) ? "CONNECTION FAILED" : reason.ToUpperInvariant();
+            if (connecting)
+            {
+                FailConnect(text);
                 return;
-            FailConnect(string.IsNullOrEmpty(reason) ? "CONNECTION FAILED" : reason.ToUpperInvariant());
+            }
+            if (!inLobby || loading)
+                return;
+            // Хост закрыл лобби или связь пропала.
+            inLobby = false;
+            Open(mainGroup);
+            ShowStatus($"DISCONNECTED: {text}");
+        }
+
+        /// <summary>Клиент: хост начал матч (или матч уже идёт, когда мы подключились) — грузим карту.</summary>
+        private void OnNetMatchStarting()
+        {
+            if (loading || (!connecting && !inLobby))
+                return;
+            connecting = false;
+            loading = true;
+            if (loadingText != null) loadingText.alpha = 0f;
+            StartCoroutine(LoadMatch());
+        }
+
+        // ---------- Лобби ----------
+
+        private void BuildLobby()
+        {
+            if (lobby != null)
+                return;
+            // Рядом с экраном выбора героя: он во весь экран, лобби тоже.
+            lobby = LobbyView.Create(heroSelect.Group.transform.parent, settings, settings.GetComponentInChildren<TMP_Text>(true));
+            // Под затемнением и экраном загрузки, как остальные панели.
+            lobby.transform.SetSiblingIndex(heroSelect.Group.transform.GetSiblingIndex() + 1);
+            SetVisible(lobby.Group, false, instant: true);
+            lobby.SwitchTeamButton.onClick.AddListener(() =>
+            {
+                Click();
+                NetworkSession.RequestTeam(NetworkSession.LocalTeam == TeamSide.Dawn ? TeamSide.Dusk : TeamSide.Dawn);
+            });
+            lobby.ChangeHeroButton.onClick.AddListener(() => Open(heroSelect.Group));
+            lobby.StartButton.onClick.AddListener(StartLobbyMatch);
+            lobby.LeaveButton.onClick.AddListener(LeaveLobby);
+        }
+
+        private void EnterLobby()
+        {
+            inLobby = true;
+            if (loadingText != null) loadingText.alpha = 0f;
+            Open(lobby.Group);
+            lobby.Refresh();
+        }
+
+        private void StartLobbyMatch()
+        {
+            if (loading || !inLobby || !NetworkSession.IsServer)
+                return;
+            loading = true;
+            Click();
+            NetworkSession.BeginMatch();
+            StartCoroutine(LoadMatch());
+        }
+
+        private void LeaveLobby()
+        {
+            if (loading || !inLobby)
+                return;
+            inLobby = false;
+            NetworkSession.Shutdown();
+            Open(mainGroup);
         }
 
         private void FailConnect(string message)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using LastStand.Core;
+using LastStand.Map;
 using LastStand.Match;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
@@ -30,6 +31,8 @@ namespace LastStand.Net
             public ulong ClientId;
             public string HeroName;
             public string PlayerName;
+            /// <summary>Команда, выбранная в лобби.</summary>
+            public TeamSide Team;
         }
 
         private NetworkManager manager;
@@ -38,6 +41,38 @@ namespace LastStand.Net
         private bool shuttingDown;
         private readonly Dictionary<ulong, ClientInfo> clients = new Dictionary<ulong, ClientInfo>();
         private readonly HashSet<ulong> readyClients = new HashSet<ulong>();
+        private bool matchStarted;
+        private bool startAnnounced;
+
+        // Лобби: у сервера — собирается из clients, у клиента — последнее сообщение сервера.
+        private static readonly List<NetProtocol.LobbyEntry> lobby = new List<NetProtocol.LobbyEntry>(MaxPlayers);
+
+        /// <summary>Сколько игроков может быть в одной команде (3×3).</summary>
+        public const int TeamSize = MaxPlayers / 2;
+
+        /// <summary>Игроки лобби (номер игрока, команда, имя, герой), по номеру игрока.</summary>
+        public static IReadOnlyList<NetProtocol.LobbyEntry> LobbyEntries => lobby;
+
+        /// <summary>Хост нажал «Начать»: карта грузится или матч идёт (новые игроки сразу попадают в матч).</summary>
+        public static bool MatchStarted => Instance != null && Instance.matchStarted;
+
+        /// <summary>Номер игрока за этим компьютером (хост — 1; клиент — когда подключится).</summary>
+        public static int LocalPlayerId =>
+            Instance == null || Instance.manager == null ? 0
+            : Instance.manager.IsServer ? HostPlayerId
+            : Instance.manager.IsConnectedClient ? PlayerIdOf(Instance.manager.LocalClientId) : 0;
+
+        /// <summary>Команда игрока за этим компьютером по данным лобби (Neutral — ещё неизвестна).</summary>
+        public static TeamSide LocalTeam
+        {
+            get
+            {
+                int id = LocalPlayerId;
+                foreach (NetProtocol.LobbyEntry e in lobby)
+                    if (e.PlayerId == id) return e.Team;
+                return TeamSide.Neutral;
+            }
+        }
 
         public static NetworkSession Instance { get; private set; }
 
@@ -89,6 +124,10 @@ namespace LastStand.Net
         public static event Action<List<NetProtocol.HeroState>> HeroStatesReceived;
         /// <summary>Клиент: сервер отклонил приказ.</summary>
         public static event Action<string> ErrorReceived;
+        /// <summary>Хост и клиенты: изменился состав лобби.</summary>
+        public static event Action LobbyChanged;
+        /// <summary>Клиент: хост начал матч — пора грузить карту.</summary>
+        public static event Action MatchStarting;
 
         private static readonly List<NetProtocol.UnitState> snapshotBuffer = new List<NetProtocol.UnitState>(NetProtocol.SnapshotUnitsPerMessage);
         private static readonly List<NetProtocol.GameEvent> eventBuffer = new List<NetProtocol.GameEvent>(64);
@@ -97,7 +136,7 @@ namespace LastStand.Net
         private static readonly string[] MessageNames =
         {
             NetProtocol.Ready, NetProtocol.Command, NetProtocol.Spawn, NetProtocol.Snapshot,
-            NetProtocol.Events, NetProtocol.HeroStates, NetProtocol.Error
+            NetProtocol.Events, NetProtocol.HeroStates, NetProtocol.Error, NetProtocol.Lobby, NetProtocol.LobbyRequest
         };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -115,6 +154,9 @@ namespace LastStand.Net
             EventsReceived = null;
             HeroStatesReceived = null;
             ErrorReceived = null;
+            LobbyChanged = null;
+            MatchStarting = null;
+            lobby.Clear();
         }
 
         // ================= Запуск =================
@@ -133,6 +175,14 @@ namespace LastStand.Net
                 return false;
             }
             session.RegisterMessages();
+            session.clients[NetworkManager.ServerClientId] = new ClientInfo
+            {
+                ClientId = NetworkManager.ServerClientId,
+                HeroName = MatchSetup.SelectedHero != null ? MatchSetup.SelectedHero.heroName : string.Empty,
+                PlayerName = "Host",
+                Team = TeamSide.Dawn
+            };
+            session.BroadcastLobby();
             GamePause.FreezesTime = false;
             MatchSetup.Mode = MatchMode.Host;
             error = null;
@@ -258,6 +308,8 @@ namespace LastStand.Net
             messagesRegistered = false;
             clients.Clear();
             readyClients.Clear();
+            lobby.Clear();
+            matchStarted = false;
             PlayerCommands.Channel = null; // снова локальный канал
             GamePause.FreezesTime = true;
             MatchSetup.Mode = MatchMode.Offline;
@@ -301,7 +353,9 @@ namespace LastStand.Net
                 Refuse(response, $"Game version mismatch (host {NetProtocol.Version}, you {join.Version})");
                 return;
             }
-            if (clients.Count + 1 >= MaxPlayers)
+            // Хост тоже в clients (номер подключения 0).
+            TeamSide team = PickLobbyTeam();
+            if (clients.Count >= MaxPlayers || team == TeamSide.Neutral)
             {
                 Refuse(response, "The game is full");
                 return;
@@ -316,7 +370,7 @@ namespace LastStand.Net
             if (name.Length > 24) name = name.Substring(0, 24);
             clients[request.ClientNetworkId] = new ClientInfo
             {
-                ClientId = request.ClientNetworkId, HeroName = join.HeroName, PlayerName = name
+                ClientId = request.ClientNetworkId, HeroName = join.HeroName, PlayerName = name, Team = team
             };
             response.Approved = true;
             Debug.Log($"[Net] Принят клиент {request.ClientNetworkId}: {name}, герой {join.HeroName}.");
@@ -337,7 +391,11 @@ namespace LastStand.Net
         private void OnClientConnected(ulong clientId)
         {
             if (manager.IsServer)
+            {
+                if (clientId != NetworkManager.ServerClientId)
+                    BroadcastLobby();
                 return;
+            }
             if (clientId == manager.LocalClientId)
             {
                 Debug.Log($"[Net] Подключено, номер клиента {clientId}.");
@@ -357,16 +415,26 @@ namespace LastStand.Net
                 readyClients.Remove(clientId);
                 Debug.Log($"[Net] Клиент {clientId} отключился.");
                 ClientLeft?.Invoke(clientId);
+                BroadcastLobby();
                 return;
             }
 
             // Клиент: отключили нас (или не приняли).
-            string reason = manager.DisconnectReason;
-            LastDisconnectReason = string.IsNullOrEmpty(reason) ? "Connection lost" : reason;
+            LastDisconnectReason = FriendlyReason(manager.DisconnectReason);
             Debug.LogWarning($"[Net] Отключено от сервера: {LastDisconnectReason}");
             Action<string> handler = Disconnected;
             Close();
             handler?.Invoke(LastDisconnectReason);
+        }
+
+        /// <summary>Служебный текст Netcode («[Disconnect Event]…») — в понятную причину.</summary>
+        private static string FriendlyReason(string reason)
+        {
+            if (string.IsNullOrEmpty(reason))
+                return "Connection lost";
+            if (reason.StartsWith("[Disconnect Event]", StringComparison.Ordinal))
+                return reason.Contains("ClosedByRemote") ? "The host closed the game" : "Connection lost";
+            return reason;
         }
 
         private void OnTransportFailure()
@@ -391,6 +459,8 @@ namespace LastStand.Net
             m.RegisterNamedMessageHandler(NetProtocol.Snapshot, OnSnapshotMessage);
             m.RegisterNamedMessageHandler(NetProtocol.Events, OnEventsMessage);
             m.RegisterNamedMessageHandler(NetProtocol.HeroStates, OnHeroStatesMessage);
+            m.RegisterNamedMessageHandler(NetProtocol.Lobby, OnLobbyMessage);
+            m.RegisterNamedMessageHandler(NetProtocol.LobbyRequest, OnLobbyRequestMessage);
             m.RegisterNamedMessageHandler(NetProtocol.Error, OnErrorMessage);
             messagesRegistered = true;
         }
@@ -504,6 +574,151 @@ namespace LastStand.Net
             reader.ReadValueSafe(out string text);
             ErrorReceived?.Invoke(text);
         }
+
+        // ================= Лобби =================
+
+        /// <summary>Команда для нового игрока: где меньше людей (при равенстве — Dawn). Neutral — обе полны.</summary>
+        private TeamSide PickLobbyTeam()
+        {
+            int dawn = CountTeam(TeamSide.Dawn), dusk = CountTeam(TeamSide.Dusk);
+            if (dawn >= TeamSize && dusk >= TeamSize)
+                return TeamSide.Neutral;
+            if (dawn >= TeamSize) return TeamSide.Dusk;
+            if (dusk >= TeamSize) return TeamSide.Dawn;
+            return dusk < dawn ? TeamSide.Dusk : TeamSide.Dawn;
+        }
+
+        private int CountTeam(TeamSide team)
+        {
+            int n = 0;
+            foreach (ClientInfo c in clients.Values)
+                if (c.Team == team) n++;
+            return n;
+        }
+
+        /// <summary>Сервер: разослать состав лобби всем подключённым (и обновить у себя).</summary>
+        private void BroadcastLobby()
+        {
+            if (manager == null || !manager.IsServer)
+                return;
+            lobby.Clear();
+            foreach (ClientInfo c in clients.Values)
+                lobby.Add(new NetProtocol.LobbyEntry
+                {
+                    PlayerId = PlayerIdOf(c.ClientId), Team = c.Team, Name = c.PlayerName, HeroName = c.HeroName
+                });
+            lobby.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));
+
+            var targets = new List<ulong>(MaxPlayers);
+            foreach (ulong id in manager.ConnectedClientsIds)
+                if (id != NetworkManager.ServerClientId && clients.ContainsKey(id))
+                    targets.Add(id);
+            if (targets.Count > 0)
+            {
+                using FastBufferWriter writer = NetProtocol.NewWriter(256, 4096);
+                NetProtocol.WriteLobby(writer, matchStarted, lobby);
+                SendToClients(targets, NetProtocol.Lobby, writer, NetworkDelivery.ReliableFragmentedSequenced);
+            }
+            LobbyChanged?.Invoke();
+        }
+
+        private void OnLobbyMessage(ulong sender, FastBufferReader reader)
+        {
+            if (manager.IsServer || sender != NetworkManager.ServerClientId)
+                return;
+            bool started;
+            try { NetProtocol.ReadLobby(reader, out started, lobby); }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Net] Битое сообщение лобби: {e.Message}");
+                return;
+            }
+            LobbyChanged?.Invoke();
+            if (started && !startAnnounced)
+            {
+                startAnnounced = true;
+                matchStarted = true;
+                MatchStarting?.Invoke();
+            }
+        }
+
+        private void OnLobbyRequestMessage(ulong sender, FastBufferReader reader)
+        {
+            if (!manager.IsServer || sender == NetworkManager.ServerClientId)
+                return;
+            try
+            {
+                reader.ReadValueSafe(out byte kind);
+                reader.ReadValueSafe(out byte team);
+                reader.ReadValueSafe(out string hero);
+                ApplyLobbyRequest(sender, (NetProtocol.LobbyRequestKind)kind, (TeamSide)team, hero);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Net] Битая просьба лобби от {sender}: {e.Message}");
+            }
+        }
+
+        /// <summary>Сервер: сменить игроку команду или героя (пока матч не начат).</summary>
+        private void ApplyLobbyRequest(ulong clientId, NetProtocol.LobbyRequestKind kind, TeamSide team, string hero)
+        {
+            if (matchStarted || !clients.TryGetValue(clientId, out ClientInfo info))
+                return;
+            switch (kind)
+            {
+                case NetProtocol.LobbyRequestKind.SetTeam:
+                    if ((team != TeamSide.Dawn && team != TeamSide.Dusk) || team == info.Team || CountTeam(team) >= TeamSize)
+                        return;
+                    info.Team = team;
+                    break;
+                case NetProtocol.LobbyRequestKind.SetHero:
+                    if (MatchSetup.FindHero(hero) == null)
+                        return;
+                    info.HeroName = hero;
+                    break;
+                default:
+                    return;
+            }
+            BroadcastLobby();
+        }
+
+        private static void SendLobbyRequest(NetProtocol.LobbyRequestKind kind, TeamSide team, string hero)
+        {
+            NetworkSession session = Instance;
+            if (session == null || session.manager == null)
+                return;
+            if (session.manager.IsServer)
+            {
+                session.ApplyLobbyRequest(NetworkManager.ServerClientId, kind, team, hero);
+                return;
+            }
+            using FastBufferWriter writer = NetProtocol.NewWriter(64);
+            writer.WriteValueSafe((byte)kind);
+            writer.WriteValueSafe((byte)team);
+            writer.WriteValueSafe(hero ?? string.Empty);
+            session.SendToServer(NetProtocol.LobbyRequest, writer);
+        }
+
+        /// <summary>Перейти в другую команду (если там есть место).</summary>
+        public static void RequestTeam(TeamSide team) => SendLobbyRequest(NetProtocol.LobbyRequestKind.SetTeam, team, null);
+
+        /// <summary>Сменить героя (имя HeroDefinition.heroName).</summary>
+        public static void RequestHero(string heroName) => SendLobbyRequest(NetProtocol.LobbyRequestKind.SetHero, TeamSide.Neutral, heroName);
+
+        /// <summary>Хост: начать матч — клиенты лобби грузят карту, состав больше не меняется.</summary>
+        public static void BeginMatch()
+        {
+            NetworkSession session = Instance;
+            if (session == null || session.manager == null || !session.manager.IsServer || session.matchStarted)
+                return;
+            session.matchStarted = true;
+            session.BroadcastLobby();
+            Debug.Log("[Net] Хост начал матч.");
+        }
+
+        /// <summary>Хост: команда, выбранная им в лобби.</summary>
+        public static TeamSide HostTeam =>
+            Instance != null && Instance.clients.TryGetValue(NetworkManager.ServerClientId, out ClientInfo host) ? host.Team : TeamSide.Dawn;
 
         // ---------- Отправка ----------
 

@@ -19,6 +19,8 @@ namespace LastStand.Net
         private const float MaxExtrapolation = 0.25f;
         /// <summary>Скачок дальше этого (телепорт, возрождение) не сглаживается.</summary>
         private const float SnapDistance = 8f;
+        /// <summary>Перерыв в снимках дольше этого (юнит был скрыт туманом) — новое положение ставится сразу.</summary>
+        private const float MaxGap = 0.5f;
 
         private struct Sample
         {
@@ -50,8 +52,9 @@ namespace LastStand.Net
             }
             else if (count > 0 && serverTime <= samples[count - 1].Time)
                 return; // устаревший или повтор
-            else if (count > 0 && (position - samples[count - 1].Position).sqrMagnitude > SnapDistance * SnapDistance)
-                count = 0;
+            else if (count > 0 && ((position - samples[count - 1].Position).sqrMagnitude > SnapDistance * SnapDistance
+                                   || serverTime - samples[count - 1].Time > MaxGap))
+                count = 0; // скачок или долгий перерыв (юнит был в тумане) — без скольжения от старой точки
 
             if (count == Capacity)
             {

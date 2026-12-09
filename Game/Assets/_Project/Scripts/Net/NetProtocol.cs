@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using LastStand.Map;
 using LastStand.Match;
 using Unity.Collections;
 using Unity.Netcode;
@@ -17,7 +18,7 @@ namespace LastStand.Net
     public static class NetProtocol
     {
         /// <summary>Версия протокола: клиент с другой версией не будет принят.</summary>
-        public const int Version = 2;
+        public const int Version = 3;
 
         /// <summary>Клиент загрузил карту и готов получать мир (клиент → сервер).</summary>
         public const string Ready = "LS.Ready";
@@ -33,6 +34,10 @@ namespace LastStand.Net
         public const string HeroStates = "LS.HeroStates";
         /// <summary>Приказ отклонён, текст для игрока (сервер → клиент).</summary>
         public const string Error = "LS.Error";
+        /// <summary>Состав лобби: игроки, команды, герои, начат ли матч (сервер → клиенты).</summary>
+        public const string Lobby = "LS.Lobby";
+        /// <summary>Просьба игрока в лобби: сменить команду или героя (клиент → сервер).</summary>
+        public const string LobbyRequest = "LS.LobbyRequest";
 
         // ---------- Запрос на подключение ----------
 
@@ -475,6 +480,55 @@ namespace LastStand.Net
             }
             r.ReadValueSafe(out s.TeleportCharges);
             r.ReadValueSafe(out s.TeleportCooldown);
+        }
+
+        // ---------- Лобби ----------
+
+        /// <summary>Игрок в лобби.</summary>
+        public struct LobbyEntry
+        {
+            public int PlayerId;
+            public TeamSide Team;
+            public string Name;
+            public string HeroName;
+        }
+
+        public enum LobbyRequestKind : byte
+        {
+            SetTeam = 1,
+            SetHero = 2
+        }
+
+        public static void WriteLobby(FastBufferWriter w, bool started, System.Collections.Generic.List<LobbyEntry> entries)
+        {
+            w.WriteValueSafe(started);
+            int count = Mathf.Min(entries.Count, byte.MaxValue);
+            w.WriteValueSafe((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                LobbyEntry e = entries[i];
+                w.WriteValueSafe(e.PlayerId);
+                w.WriteValueSafe((byte)e.Team);
+                w.WriteValueSafe(e.Name ?? string.Empty);
+                w.WriteValueSafe(e.HeroName ?? string.Empty);
+            }
+        }
+
+        public static void ReadLobby(FastBufferReader r, out bool started, System.Collections.Generic.List<LobbyEntry> entries)
+        {
+            entries.Clear();
+            r.ReadValueSafe(out started);
+            r.ReadValueSafe(out byte count);
+            for (int i = 0; i < count; i++)
+            {
+                var e = new LobbyEntry();
+                r.ReadValueSafe(out e.PlayerId);
+                r.ReadValueSafe(out byte team);
+                e.Team = (TeamSide)team;
+                r.ReadValueSafe(out e.Name);
+                r.ReadValueSafe(out e.HeroName);
+                entries.Add(e);
+            }
         }
 
         // ---------- Буферы ----------
