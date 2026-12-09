@@ -1,3 +1,4 @@
+using System;
 using LastStand.Audio;
 using LastStand.Core;
 using UnityEngine;
@@ -33,6 +34,19 @@ namespace LastStand.Units
 
         private Unit windupTarget;
         private float windupEnd;
+        private bool remoteWindup;
+
+        /// <summary>Любой юнит начал замах по цели (длительность замаха) — сервер сообщает клиентам.</summary>
+        public static event Action<UnitAttack, Unit, float> AnyWindupStarted;
+        /// <summary>Замах прерван.</summary>
+        public static event Action<UnitAttack> AnyWindupCancelled;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            AnyWindupStarted = null;
+            AnyWindupCancelled = null;
+        }
         private float backswingEnd;
         private float nextReady;
 
@@ -112,8 +126,26 @@ namespace LastStand.Units
             if (windupTarget == null)
                 return;
             windupTarget = null;
+            remoteWindup = false;
             nextReady = Time.time;
             if (animator != null) animator.CancelAttack();
+            AnyWindupCancelled?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Клиент: показать атаку, которую посчитал сервер — замах, затем удар или снаряд.
+        /// Урон по копиям не проходит (Unit.IsReplica), остаются анимация, звук и эффекты.
+        /// </summary>
+        public void PlayRemoteWindup(Unit target, float windup)
+        {
+            if (target == null)
+                return;
+            windupTarget = target;
+            CurrentTarget = target;
+            remoteWindup = true;
+            windupEnd = Time.time + Mathf.Max(0.02f, windup);
+            if (motor != null) motor.FaceTowards(target.Position);
+            if (animator != null) animator.PlayAttack(windup);
         }
 
         private void Update() => ProcessWindup();
@@ -125,13 +157,18 @@ namespace LastStand.Units
             windupEnd = Time.time + unit.AttackWindup;
             nextReady = Time.time + unit.AttackInterval;
             if (animator != null) animator.PlayAttack(unit.AttackWindup);
+            AnyWindupStarted?.Invoke(this, target, unit.AttackWindup);
         }
 
         private void ProcessWindup()
         {
             if (windupTarget == null)
                 return;
-            if (!unit.IsAlive || unit.IsStunned || !windupTarget.IsAlive || !InRange(windupTarget, 1.5f))
+            // Копия на клиенте: положения запаздывают, поэтому проверяем только, что цель и атакующий живы.
+            bool broken = remoteWindup
+                ? !unit.IsAlive || !windupTarget.IsAlive
+                : !unit.IsAlive || unit.IsStunned || !windupTarget.IsAlive || !InRange(windupTarget, 1.5f);
+            if (broken)
             {
                 Cancel();
                 return;
@@ -141,6 +178,7 @@ namespace LastStand.Units
 
             Unit target = windupTarget;
             windupTarget = null;
+            remoteWindup = false;
             backswingEnd = Time.time + unit.AttackBackswing;
             Release(target);
         }

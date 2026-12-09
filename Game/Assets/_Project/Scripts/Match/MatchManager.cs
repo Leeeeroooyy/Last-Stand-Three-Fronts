@@ -109,6 +109,18 @@ namespace LastStand.Match
             }
         }
 
+        /// <summary>
+        /// Клиент сетевой игры: время матча с сервера. Небольшие расхождения выравниваются плавно,
+        /// большие (подключение посреди матча) — сразу.
+        /// </summary>
+        public void SyncMatchTime(float serverMatchTime)
+        {
+            if (Phase == MatchPhase.Ended)
+                return;
+            float diff = serverMatchTime - MatchTime;
+            MatchTime = Mathf.Abs(diff) > 1f ? serverMatchTime : MatchTime + diff * 0.2f;
+        }
+
         /// <summary>Время возрождения героя указанного уровня, если он умирает сейчас, с.</summary>
         public float GetHeroRespawnTime(int heroLevel)
         {

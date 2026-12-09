@@ -37,6 +37,13 @@ namespace LastStand.Abilities
         }
 
         public void ResetCooldown() => CooldownRemaining = 0f;
+
+        /// <summary>Перезарядка с сервера (сетевая игра).</summary>
+        public void SetCooldown(float remaining, float total)
+        {
+            CooldownTotal = Mathf.Max(0f, total);
+            CooldownRemaining = Mathf.Clamp(remaining, 0f, Mathf.Max(CooldownTotal, remaining));
+        }
     }
 
     /// <summary>Четыре способности героя (по умолчанию Q, W, E, R — клавиши переназначаются).</summary>
@@ -56,6 +63,15 @@ namespace LastStand.Abilities
         private Unit unit;
 
         public event Action<int> AbilityCast;
+
+        /// <summary>
+        /// Любой герой применил способность: (герой, слот, цель, точка). Сервер пересылает это клиентам,
+        /// чтобы они показали ту же способность (<see cref="PlayRemoteCast"/>).
+        /// </summary>
+        public static event Action<HeroAbilities, int, Unit, Vector3> AnyCommitted;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => AnyCommitted = null;
 
         public int Count => SlotCount;
         public AbilitySlot this[int index] => Slots[index];
@@ -127,7 +143,28 @@ namespace LastStand.Abilities
             GameAudio.PlayCast(unit.Position);
             slot.Definition.Execute(new AbilityCastContext(unit, slot.Level, target, point));
             AbilityCast?.Invoke(index);
+            AnyCommitted?.Invoke(this, index, target, point);
             return true;
+        }
+
+        /// <summary>
+        /// Клиент сетевой игры: повторить способность, которую применил сервер, — эффекты, звук, перезарядка,
+        /// смена стойки. Урон по копиям юнитов не проходит (его посчитал сервер), мана приходит с сервера.
+        /// </summary>
+        public void PlayRemoteCast(int index, int level, Unit target, Vector3 point)
+        {
+            if (index < 0 || index >= SlotCount)
+                return;
+            AbilitySlot slot = Slots[index];
+            if (slot.Definition == null)
+                return;
+            if (level > 0) slot.Level = Mathf.Clamp(level, 1, slot.Definition.maxLevel);
+            if (!slot.IsLearned)
+                return;
+            slot.StartCooldown();
+            GameAudio.PlayCast(unit.Position);
+            slot.Definition.Execute(new AbilityCastContext(unit, slot.Level, target, point));
+            AbilityCast?.Invoke(index);
         }
 
         public static string ErrorText(AbilityCastError error) => error switch

@@ -273,6 +273,27 @@ namespace LastStand.Economy
             }
         }
 
+        // ---------- Сеть ----------
+
+        /// <summary>Клиент сетевой игры: содержимое слотов с сервера (id предмета или пусто, заряды).</summary>
+        public void ApplyNetworkSlots(string[] itemIds, int[] charges)
+        {
+            if (itemIds == null || charges == null)
+                return;
+            bool changed = false;
+            for (int i = 0; i < SlotCount && i < itemIds.Length && i < charges.Length; i++)
+            {
+                ItemData item = string.IsNullOrEmpty(itemIds[i]) || settings == null ? null : settings.FindItem(itemIds[i]);
+                if (slots[i].Item == item && slots[i].Charges == charges[i])
+                    continue;
+                slots[i].Item = item;
+                slots[i].Charges = item != null ? charges[i] : 0;
+                changed = true;
+            }
+            if (changed)
+                OnInventoryChanged();
+        }
+
         // ---------- Характеристики ----------
 
         public void AddStats(ref UnitStatBonus bonus)

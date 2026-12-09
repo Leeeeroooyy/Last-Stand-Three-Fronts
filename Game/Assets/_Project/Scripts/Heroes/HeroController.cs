@@ -54,6 +54,12 @@ namespace LastStand.Heroes
         /// <summary>Герою отдан новый приказ (прерывает канал свитка телепортации).</summary>
         public event Action OrderIssued;
 
+        /// <summary>Любой герой начал применять способность (слот) — для анимации каста у клиентов сети.</summary>
+        public static event Action<HeroController, int> AnyCastBegan;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => AnyCastBegan = null;
+
         /// <summary>Герой стоит в канале (свиток телепортации): не двигается и не атакует сам.</summary>
         public bool Channeling { get; set; }
 
@@ -348,6 +354,7 @@ namespace LastStand.Heroes
 
                 castEnd = Time.time + def.castPoint;
                 if (animator != null) animator.PlayCast(def.castPoint, def.castAnimation);
+                AnyCastBegan?.Invoke(this, castSlot);
             }
 
             if (Time.time < castEnd)

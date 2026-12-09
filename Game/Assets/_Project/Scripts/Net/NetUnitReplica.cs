@@ -4,13 +4,14 @@ using UnityEngine;
 namespace LastStand.Net
 {
     /// <summary>
-    /// Клиент: показывает героя, которого ведёт сервер. Хранит последние снимки положения и рисует героя
-    /// с небольшой задержкой (интерполяция между двумя снимками), чтобы движение было плавным при 20 снимках
-    /// в секунду и неровной доставке. Скорость передаётся в UnitMotor — по ней UnitAnimator включает бег.
+    /// Клиент: показывает движущийся юнит (герой, крип), которого ведёт сервер. Хранит последние снимки
+    /// положения и рисует юнит с небольшой задержкой (интерполяция между двумя снимками), чтобы движение было
+    /// плавным при 20 снимках в секунду и неровной доставке. Скорость передаётся в UnitMotor — по ней
+    /// UnitAnimator включает бег.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(UnitMotor))]
-    public sealed class NetHeroReplica : MonoBehaviour
+    public sealed class NetUnitReplica : MonoBehaviour
     {
         /// <summary>На сколько секунд позади сервера рисуется герой (≈ два интервала снимков).</summary>
         private const float InterpolationDelay = 0.1f;
@@ -31,11 +32,8 @@ namespace LastStand.Net
         private readonly Sample[] samples = new Sample[Capacity];
         private int count;
         private UnitMotor motor;
-        private NetMatchSync sync;
 
         private void Awake() => motor = GetComponent<UnitMotor>();
-
-        public void Bind(NetMatchSync owner) => sync = owner;
 
         /// <summary>Новый снимок с сервера. snap — поставить сразу, без сглаживания.</summary>
         public void Push(float serverTime, Vector3 position, float yaw, Vector2 flatVelocity, bool snap)
@@ -65,6 +63,7 @@ namespace LastStand.Net
 
         private void Update()
         {
+            NetMatchSync sync = NetMatchSync.Instance;
             if (count == 0 || sync == null)
                 return;
 

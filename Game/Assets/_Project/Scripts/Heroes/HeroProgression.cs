@@ -177,6 +177,41 @@ namespace LastStand.Heroes
             return true;
         }
 
+        // ---------- Сеть ----------
+
+        /// <summary>
+        /// Клиент сетевой игры: состояние героя с сервера. gold &lt; 0 — золото не передано (чужой герой).
+        /// Вызывает те же события, что и обычная игра (уровень, золото), чтобы HUD и эффекты сработали.
+        /// </summary>
+        public void ApplyNetworkState(int level, float xp, int gold, int skillPoints)
+        {
+            bool changed = false;
+            int before = Level;
+            if (level != Level || !Mathf.Approximately(xp, Xp) || skillPoints != SkillPoints)
+            {
+                Level = Mathf.Max(1, level);
+                Xp = Mathf.Max(0f, xp);
+                SkillPoints = Mathf.Max(0, skillPoints);
+                changed = true;
+            }
+            if (gold >= 0 && gold != Gold)
+            {
+                int gained = gold - Gold;
+                Gold = gold;
+                changed = true;
+                if (gained > 0)
+                    GoldGained?.Invoke(this, gained, null);
+            }
+            if (Level != before)
+            {
+                unit.RefreshStats();
+                if (Level > before)
+                    LeveledUp?.Invoke(this, Level);
+            }
+            if (changed)
+                Changed?.Invoke(this);
+        }
+
         // ---------- Рост характеристик ----------
 
         public void AddStats(ref UnitStatBonus bonus)

@@ -81,12 +81,24 @@ namespace LastStand.Net
         public static event Action<ulong, PlayerCommand> CommandReceived;
         /// <summary>Клиент: сервер прислал героя.</summary>
         public static event Action<NetProtocol.HeroSpawn> SpawnReceived;
-        /// <summary>Клиент: снимок положения героев (время сервера и состояния).</summary>
-        public static event Action<float, List<NetProtocol.HeroState>> SnapshotReceived;
+        /// <summary>Клиент: часть снимка мира (время сервера, время матча, состояния юнитов).</summary>
+        public static event Action<float, float, List<NetProtocol.UnitState>> SnapshotReceived;
+        /// <summary>Клиент: пачка событий боя.</summary>
+        public static event Action<List<NetProtocol.GameEvent>> EventsReceived;
+        /// <summary>Клиент: состояние героев (уровни, предметы, золото своего героя).</summary>
+        public static event Action<List<NetProtocol.HeroState>> HeroStatesReceived;
         /// <summary>Клиент: сервер отклонил приказ.</summary>
         public static event Action<string> ErrorReceived;
 
-        private static readonly List<NetProtocol.HeroState> snapshotBuffer = new List<NetProtocol.HeroState>(8);
+        private static readonly List<NetProtocol.UnitState> snapshotBuffer = new List<NetProtocol.UnitState>(NetProtocol.SnapshotUnitsPerMessage);
+        private static readonly List<NetProtocol.GameEvent> eventBuffer = new List<NetProtocol.GameEvent>(64);
+        private static readonly List<NetProtocol.HeroState> heroStateBuffer = new List<NetProtocol.HeroState>(MaxPlayers);
+
+        private static readonly string[] MessageNames =
+        {
+            NetProtocol.Ready, NetProtocol.Command, NetProtocol.Spawn, NetProtocol.Snapshot,
+            NetProtocol.Events, NetProtocol.HeroStates, NetProtocol.Error
+        };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -100,6 +112,8 @@ namespace LastStand.Net
             CommandReceived = null;
             SpawnReceived = null;
             SnapshotReceived = null;
+            EventsReceived = null;
+            HeroStatesReceived = null;
             ErrorReceived = null;
         }
 
@@ -235,8 +249,7 @@ namespace LastStand.Net
                 manager.OnTransportFailure -= OnTransportFailure;
                 if (messagesRegistered && manager.CustomMessagingManager != null)
                 {
-                    foreach (string name in new[] { NetProtocol.Ready, NetProtocol.Command, NetProtocol.Spawn,
-                                 NetProtocol.Snapshot, NetProtocol.Error })
+                    foreach (string name in MessageNames)
                         manager.CustomMessagingManager.UnregisterNamedMessageHandler(name);
                 }
                 if (!manager.ShutdownInProgress)
@@ -376,6 +389,8 @@ namespace LastStand.Net
             m.RegisterNamedMessageHandler(NetProtocol.Command, OnCommandMessage);
             m.RegisterNamedMessageHandler(NetProtocol.Spawn, OnSpawnMessage);
             m.RegisterNamedMessageHandler(NetProtocol.Snapshot, OnSnapshotMessage);
+            m.RegisterNamedMessageHandler(NetProtocol.Events, OnEventsMessage);
+            m.RegisterNamedMessageHandler(NetProtocol.HeroStates, OnHeroStatesMessage);
             m.RegisterNamedMessageHandler(NetProtocol.Error, OnErrorMessage);
             messagesRegistered = true;
         }
@@ -416,13 +431,71 @@ namespace LastStand.Net
         {
             if (manager.IsServer || sender != NetworkManager.ServerClientId)
                 return;
-            reader.ReadValueSafe(out float serverTime);
-            reader.ReadValueSafe(out byte count);
             snapshotBuffer.Clear();
-            for (int i = 0; i < count; i++)
-                snapshotBuffer.Add(NetProtocol.ReadState(reader));
-            SnapshotReceived?.Invoke(serverTime, snapshotBuffer);
+            float serverTime, matchTime;
+            try
+            {
+                reader.ReadValueSafe(out serverTime);
+                reader.ReadValueSafe(out matchTime);
+                reader.ReadValueSafe(out byte count);
+                for (int i = 0; i < count; i++)
+                    snapshotBuffer.Add(NetProtocol.ReadUnitState(reader));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Net] Битый снимок: {e.Message}");
+                return;
+            }
+            SnapshotReceived?.Invoke(serverTime, matchTime, snapshotBuffer);
         }
+
+        private void OnEventsMessage(ulong sender, FastBufferReader reader)
+        {
+            if (manager.IsServer || sender != NetworkManager.ServerClientId)
+                return;
+            eventBuffer.Clear();
+            try
+            {
+                reader.ReadValueSafe(out ushort count);
+                for (int i = 0; i < count; i++)
+                    eventBuffer.Add(NetProtocol.ReadEvent(reader));
+            }
+            catch (Exception e)
+            {
+                // Прочитанное до ошибки всё равно применяем: события идут по порядку.
+                Debug.LogWarning($"[Net] Битая пачка событий: {e.Message}");
+            }
+            EventsReceived?.Invoke(eventBuffer);
+        }
+
+        private void OnHeroStatesMessage(ulong sender, FastBufferReader reader)
+        {
+            if (manager.IsServer || sender != NetworkManager.ServerClientId)
+                return;
+            int used = 0;
+            try
+            {
+                reader.ReadValueSafe(out byte count);
+                for (int i = 0; i < count; i++)
+                {
+                    // Объекты состояний переиспользуются между сообщениями.
+                    while (heroStatePool.Count <= used) heroStatePool.Add(new NetProtocol.HeroState());
+                    NetProtocol.Read(reader, heroStatePool[used]);
+                    used++;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Net] Битое состояние героев: {e.Message}");
+                return;
+            }
+            heroStateBuffer.Clear();
+            for (int i = 0; i < used; i++)
+                heroStateBuffer.Add(heroStatePool[i]);
+            HeroStatesReceived?.Invoke(heroStateBuffer);
+        }
+
+        private static readonly List<NetProtocol.HeroState> heroStatePool = new List<NetProtocol.HeroState>(MaxPlayers);
 
         private void OnErrorMessage(ulong sender, FastBufferReader reader)
         {
@@ -440,7 +513,11 @@ namespace LastStand.Net
                 manager.CustomMessagingManager.SendNamedMessage(message, NetworkManager.ServerClientId, writer, delivery);
         }
 
-        public void SendToClient(ulong clientId, string message, FastBufferWriter writer, NetworkDelivery delivery = NetworkDelivery.ReliableSequenced)
+        /// <summary>
+        /// Сервер → клиент. По умолчанию — надёжно, по порядку, с разбиением больших сообщений: все надёжные
+        /// сообщения сервера (герои, события, состояния) идут одним способом доставки, чтобы не обгоняли друг друга.
+        /// </summary>
+        public void SendToClient(ulong clientId, string message, FastBufferWriter writer, NetworkDelivery delivery = NetworkDelivery.ReliableFragmentedSequenced)
         {
             if (manager != null && manager.IsServer && clientId != NetworkManager.ServerClientId)
                 manager.CustomMessagingManager.SendNamedMessage(message, clientId, writer, delivery);

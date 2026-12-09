@@ -32,6 +32,9 @@ namespace LastStand.Core
         private readonly List<IUnitStatSource> statSources = new List<IUnitStatSource>(2);
         private float bonusMaxHealth;
         private float bonusMaxMana;
+        // Сетевая копия: максимум здоровья и маны приходит с сервера (уровни, предметы, ауры считает сервер).
+        private float netMaxHealth;
+        private float netMaxMana;
         private int protectionLocks;
         private float health;
         private float mana;
@@ -47,12 +50,15 @@ namespace LastStand.Core
         /// <summary>Глобальные события для систем, которым нужны все юниты (ИИ крипов, башни, UI).</summary>
         public static event Action<Unit, DamageInfo, float> AnyDamaged;
         public static event Action<Unit, Unit> AnyDied;
+        /// <summary>Любой юнит возродился (герои) — сервер сообщает клиентам.</summary>
+        public static event Action<Unit> AnyRevived;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             AnyDamaged = null;
             AnyDied = null;
+            AnyRevived = null;
         }
 
         // ---------- Свойства ----------
@@ -69,6 +75,34 @@ namespace LastStand.Core
 
         /// <summary>Сделать юнита сетевой копией (см. <see cref="IsReplica"/>).</summary>
         public void SetReplica(bool value) => IsReplica = value;
+
+        /// <summary>Сетевая копия: здоровье и мана с сервера.</summary>
+        public void SetNetworkVitals(float health, float maxHealth, float mana, float maxMana)
+        {
+            if (!IsReplica)
+                return;
+            netMaxHealth = Mathf.Max(1f, maxHealth);
+            netMaxMana = Mathf.Max(0f, maxMana);
+            if (IsAlive)
+            {
+                this.health = Mathf.Clamp(health, 0f, netMaxHealth);
+                this.mana = Mathf.Clamp(mana, 0f, netMaxMana);
+            }
+        }
+
+        /// <summary>Сетевая копия: сервер сообщил о смерти (анимация, эффекты, события — как при обычной смерти).</summary>
+        public void ApplyNetworkDeath(Unit killer)
+        {
+            if (IsReplica)
+                Die(killer);
+        }
+
+        /// <summary>Сетевая копия: сервер сообщил о возрождении.</summary>
+        public void ApplyNetworkRevive()
+        {
+            if (IsReplica && !IsAlive)
+                Revive();
+        }
 
         public string DisplayName => displayName;
         public UnitKind Kind => kind;
@@ -92,9 +126,9 @@ namespace LastStand.Core
         public void RecalculateModelBounds() => modelBounds = UnitBounds.Measure(transform, radius, barHeight);
 
         public float Health => health;
-        public float MaxHealth => baseStats.maxHealth + bonusMaxHealth;
+        public float MaxHealth => IsReplica && netMaxHealth > 0f ? netMaxHealth : baseStats.maxHealth + bonusMaxHealth;
         public float Mana => mana;
-        public float MaxMana => baseStats.maxMana + bonusMaxMana;
+        public float MaxMana => IsReplica && netMaxHealth > 0f ? netMaxMana : baseStats.maxMana + bonusMaxMana;
         public float HealthFraction => MaxHealth > 0f ? health / MaxHealth : 0f;
         public float ManaFraction => MaxMana > 0f ? mana / MaxMana : 0f;
 
@@ -186,6 +220,9 @@ namespace LastStand.Core
             float dt = Time.deltaTime;
             TickStatuses(dt);
 
+            // Копия не регенерирует сама: здоровье и мана приходят с сервера.
+            if (IsReplica)
+                return;
             if (health < MaxHealth)
                 health = Mathf.Min(MaxHealth, health + HealthRegen * dt);
             if (mana < MaxMana)
@@ -246,11 +283,15 @@ namespace LastStand.Core
             return true;
         }
 
-        public void Kill(Unit killer = null) => Die(killer);
+        public void Kill(Unit killer = null)
+        {
+            if (!IsReplica)
+                Die(killer);
+        }
 
         private void Die(Unit killer)
         {
-            if (!IsAlive || IsReplica)
+            if (!IsAlive)
                 return;
             IsAlive = false;
             health = 0f;
@@ -264,6 +305,7 @@ namespace LastStand.Core
         {
             ResetVitals();
             Revived?.Invoke(this);
+            AnyRevived?.Invoke(this);
         }
 
         // ---------- Защита построек ----------

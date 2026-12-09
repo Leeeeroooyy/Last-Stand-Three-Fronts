@@ -63,6 +63,11 @@ namespace LastStand.Match
             if (NetworkSession.IsClientOnly)
             {
                 MakeWorldReplica();
+                // Свои временные номера — в отдельном диапазоне, крипы получат серверные номера.
+                UnitRegistry.UseReplicaIdRange();
+                var replicaWeather = GetComponent<WeatherSystem>();
+                if (replicaWeather == null) replicaWeather = gameObject.AddComponent<WeatherSystem>();
+                replicaWeather.InitializeReplica(config.weather);
                 gameObject.AddComponent<NetMatchSync>();
                 return;
             }
@@ -314,19 +319,26 @@ namespace LastStand.Match
         }
 
         /// <summary>Герой-копия: без своих решений (приказы, автоатака, свиток), положение — из сети.</summary>
-        private static void MakeHeroReplica(Hero hero)
+        private static void MakeHeroReplica(Hero hero) => MakeUnitReplica(hero.Unit);
+
+        /// <summary>
+        /// Клиент сетевой игры: юнит (герой, крип, нейтрал) становится копией серверного — без своих решений
+        /// (ИИ, приказы, свиток), без урона и смерти здесь, положение — из снимков сервера (NetUnitReplica).
+        /// UnitAttack остаётся включённым: по событиям сервера он показывает замах, удар и снаряд.
+        /// </summary>
+        public static void MakeUnitReplica(Unit unit)
         {
-            hero.Unit.SetReplica(true);
-            var motor = hero.GetComponent<UnitMotor>();
+            if (unit == null)
+                return;
+            unit.SetReplica(true);
+            var motor = unit.GetComponent<UnitMotor>();
             if (motor != null) motor.SetRemoteDriven(true);
-            var controller = hero.GetComponent<HeroController>();
-            if (controller != null) controller.enabled = false;
-            var attack = hero.GetComponent<UnitAttack>();
-            if (attack != null) attack.enabled = false;
-            var teleport = hero.GetComponent<HeroTeleport>();
-            if (teleport != null) teleport.enabled = false;
-            if (hero.GetComponent<NetHeroReplica>() == null)
-                hero.gameObject.AddComponent<NetHeroReplica>();
+            foreach (MonoBehaviour behaviour in unit.GetComponents<MonoBehaviour>())
+                if (behaviour is CreepAI || behaviour is NeutralCreepAI || behaviour is NeutralAbilities
+                    || behaviour is HeroController || behaviour is HeroTeleport)
+                    behaviour.enabled = false;
+            if (motor != null && unit.GetComponent<NetUnitReplica>() == null)
+                unit.gameObject.AddComponent<NetUnitReplica>();
         }
     }
 }

@@ -208,7 +208,15 @@ namespace LastStand.Units
         /// </summary>
         public void Dash(Vector3 target, float speed, float arcHeight, Action onLand)
         {
-            if (remoteDriven || !IsReady)
+            if (remoteDriven)
+            {
+                // Копия: путь ведёт сервер (положение приходит снимками), здесь — только дуга прыжка и приземление.
+                StopDash();
+                float time = Mathf.Max(0.12f, Vector3.Distance(transform.position, target) / Mathf.Max(1f, speed));
+                dashRoutine = StartCoroutine(RemoteDashRoutine(time, arcHeight, onLand));
+                return;
+            }
+            if (!IsReady)
                 return;
             StopDash();
 
@@ -257,6 +265,23 @@ namespace LastStand.Units
             onLand?.Invoke();
         }
 
+        private IEnumerator RemoteDashRoutine(float duration, float arcHeight, Action onLand)
+        {
+            IsDashing = true;
+            float t = 0f;
+            while (t < 1f && unit.IsAlive)
+            {
+                t = Mathf.Min(1f, t + Time.deltaTime / duration);
+                if (animator != null) animator.SetAirHeight(arcHeight * 4f * t * (1f - t));
+                yield return null;
+            }
+            if (animator != null) animator.SetAirHeight(0f);
+            IsDashing = false;
+            dashRoutine = null;
+            if (unit.IsAlive)
+                onLand?.Invoke();
+        }
+
         private void StopDash()
         {
             if (dashRoutine == null)
@@ -265,7 +290,7 @@ namespace LastStand.Units
             dashRoutine = null;
             IsDashing = false;
             if (animator != null) animator.SetAirHeight(0f);
-            if (unit.IsAlive)
+            if (unit.IsAlive && !remoteDriven)
                 agent.enabled = true;
         }
 

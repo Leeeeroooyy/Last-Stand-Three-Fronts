@@ -33,6 +33,7 @@ namespace LastStand.Match
         private float nextChangeTime;
         private bool warned;
         private float nextLightning;
+        private bool replica;
         private readonly List<(Vector3 point, float at, GameObject marker)> pendingStrikes = new List<(Vector3, float, GameObject)>();
 
         public WeatherKind Current { get; private set; } = WeatherKind.Clear;
@@ -50,6 +51,12 @@ namespace LastStand.Match
                 return match != null ? Mathf.Max(0f, nextChangeTime - match.MatchTime) : 0f;
             }
         }
+
+        /// <summary>Время матча следующей смены погоды.</summary>
+        public float NextChangeTime => nextChangeTime;
+
+        /// <summary>Клиент сетевой игры: погоду решает сервер, здесь только её показ.</summary>
+        public bool IsReplica => replica;
 
         /// <summary>Предупреждение уже объявлено, смена близко.</summary>
         public bool IsWarning => warned;
@@ -80,6 +87,61 @@ namespace LastStand.Match
             CollectTrees();
         }
 
+        /// <summary>
+        /// Клиент сетевой игры: погода не выбирается и молнии не наносят урон здесь — всё это присылает
+        /// сервер (<see cref="ApplyRemoteState"/>, <see cref="ApplyRemoteWarning"/>, <see cref="PlayRemoteLightning"/>).
+        /// </summary>
+        public void InitializeReplica(WeatherSettings weather)
+        {
+            settings = weather;
+            Instance = this;
+            replica = true;
+            WeatherEffects.Reset();
+            Current = WeatherKind.Clear;
+            Next = WeatherKind.Clear;
+            nextChangeTime = settings != null ? settings.firstChangeTime : 0f;
+            if (settings == null || !settings.enabled)
+                enabled = false;
+        }
+
+        /// <summary>Клиент: текущая и следующая погода, время смены (время матча).</summary>
+        public void ApplyRemoteState(WeatherKind current, WeatherKind next, float changeAt)
+        {
+            if (!replica || settings == null)
+                return;
+            nextChangeTime = changeAt;
+            Next = next;
+            if (current != Current)
+            {
+                warned = false;
+                Apply(current);
+            }
+        }
+
+        /// <summary>Клиент: объявлено предупреждение о смене погоды.</summary>
+        public void ApplyRemoteWarning(WeatherKind next, float changeAt)
+        {
+            if (!replica || settings == null)
+                return;
+            Next = next;
+            nextChangeTime = changeAt;
+            warned = true;
+            MatchManager match = MatchManager.Instance;
+            WarningIssued?.Invoke(next, match != null ? Mathf.Max(0f, changeAt - match.MatchTime) : 0f);
+        }
+
+        /// <summary>Клиент: отметка будущего удара молнии (удар покажется через delay).</summary>
+        public void PlayRemoteLightning(Vector3 point, float delay)
+        {
+            if (!replica || settings == null)
+                return;
+            GameObject marker = settings.lightningTelegraphVfx != null
+                ? VfxPool.Spawn(settings.lightningTelegraphVfx, point + Vector3.up * 0.06f, Quaternion.identity, settings.lightningRadius)
+                : null;
+            pendingStrikes.Add((point, Time.time + delay, marker));
+            LightningMarked?.Invoke(point, delay);
+        }
+
         private void OnDestroy()
         {
             if (Instance == this)
@@ -95,6 +157,12 @@ namespace LastStand.Match
             MatchManager match = MatchManager.Instance;
             if (settings == null || match == null)
                 return;
+            if (replica)
+            {
+                // Только отложенные удары молний: эффект и звук (урон по копиям не проходит).
+                UpdatePendingStrikes();
+                return;
+            }
             if (match.Phase == MatchPhase.Ended)
             {
                 if (Current != WeatherKind.Clear) Apply(WeatherKind.Clear);
@@ -183,7 +251,7 @@ namespace LastStand.Match
 
         // ---------- Молнии ----------
 
-        private void UpdateLightning()
+        private void UpdatePendingStrikes()
         {
             for (int i = pendingStrikes.Count - 1; i >= 0; i--)
             {
@@ -193,6 +261,11 @@ namespace LastStand.Match
                 if (s.marker != null) VfxPool.Release(s.marker);
                 Strike(s.point);
             }
+        }
+
+        private void UpdateLightning()
+        {
+            UpdatePendingStrikes();
 
             if (Current != WeatherKind.Storm || Time.time < nextLightning)
                 return;

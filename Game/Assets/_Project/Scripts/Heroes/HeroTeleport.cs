@@ -251,6 +251,54 @@ namespace LastStand.Heroes
             Changed?.Invoke(this);
         }
 
+        // ---------- Сеть (клиент) ----------
+
+        /// <summary>Клиент: свитки и перезарядка с сервера.</summary>
+        public void ApplyNetworkState(int charges, float cooldownRemaining)
+        {
+            int c = Mathf.Clamp(charges, 0, MaxCharges);
+            float ready = Time.time + Mathf.Max(0f, cooldownRemaining);
+            bool changed = c != Charges || Mathf.Abs(ready - readyAt) > 0.5f;
+            Charges = c;
+            readyAt = ready;
+            if (changed)
+                Changed?.Invoke(this);
+        }
+
+        /// <summary>Клиент: сервер начал канал свитка — показываем его эффекты.</summary>
+        public void PlayRemoteBegin(Vector3 destination, float channelTime)
+        {
+            ReleaseVfx();
+            landing = destination;
+            channelStart = Time.time;
+            channelEnd = Time.time + Mathf.Max(0.05f, channelTime);
+            IsChanneling = true;
+            if (settings != null && settings.teleportChannelVfx != null)
+                channelVfx = VfxPool.Spawn(settings.teleportChannelVfx, AbilityEffects.OnGround(unit.Position) + Vector3.up * 0.05f,
+                    Quaternion.identity, transform);
+            if (settings != null && settings.teleportDestinationVfx != null)
+                destinationVfx = VfxPool.Spawn(settings.teleportDestinationVfx, AbilityEffects.OnGround(landing) + Vector3.up * 0.05f,
+                    Quaternion.identity);
+            GameAudio.PlayCast(unit.Position);
+            Changed?.Invoke(this);
+        }
+
+        /// <summary>Клиент: канал закончился (arrived — герой перенёсся, иначе прерван).</summary>
+        public void PlayRemoteEnd(bool arrived)
+        {
+            if (!IsChanneling && !arrived)
+                return;
+            IsChanneling = false;
+            ReleaseVfx();
+            if (arrived)
+            {
+                if (settings != null && settings.teleportArriveVfx != null)
+                    VfxPool.Spawn(settings.teleportArriveVfx, AbilityEffects.OnGround(landing) + Vector3.up * 0.05f, Quaternion.identity);
+                GameAudio.PlayCast(landing);
+            }
+            Changed?.Invoke(this);
+        }
+
         private void ReleaseVfx()
         {
             if (channelVfx != null) VfxPool.Release(channelVfx);

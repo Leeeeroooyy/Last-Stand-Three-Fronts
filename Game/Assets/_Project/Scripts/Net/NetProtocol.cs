@@ -11,12 +11,13 @@ namespace LastStand.Net
     /// <summary>
     /// Сетевой протокол матча: имена сообщений и их формат. Всё идёт именованными сообщениями
     /// Netcode for GameObjects (CustomMessagingManager), без NetworkObject на префабах:
-    /// клиент → сервер — приказы игрока, сервер → клиенты — появление героев и снимки их положения.
+    /// клиент → сервер — приказы игрока; сервер → клиенты — появление героев, события боя,
+    /// снимки мира (положение, здоровье, мана) и состояние героев.
     /// </summary>
     public static class NetProtocol
     {
         /// <summary>Версия протокола: клиент с другой версией не будет принят.</summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         /// <summary>Клиент загрузил карту и готов получать мир (клиент → сервер).</summary>
         public const string Ready = "LS.Ready";
@@ -24,8 +25,12 @@ namespace LastStand.Net
         public const string Command = "LS.Command";
         /// <summary>Появился герой игрока (сервер → клиент).</summary>
         public const string Spawn = "LS.Spawn";
-        /// <summary>Положение всех героев игроков (сервер → клиенты, ~20 раз в секунду).</summary>
+        /// <summary>Положение, здоровье и мана юнитов (сервер → клиенты, ~20 раз в секунду, частями).</summary>
         public const string Snapshot = "LS.Snapshot";
+        /// <summary>Пачка событий боя за кадр (сервер → клиенты).</summary>
+        public const string Events = "LS.Events";
+        /// <summary>Уровни, опыт, золото, предметы героев (сервер → каждому клиенту своё, 2 раза в секунду).</summary>
+        public const string HeroStates = "LS.HeroStates";
         /// <summary>Приказ отклонён, текст для игрока (сервер → клиент).</summary>
         public const string Error = "LS.Error";
 
@@ -138,35 +143,338 @@ namespace LastStand.Net
             return s;
         }
 
-        // ---------- Снимок положения ----------
+        // ---------- Снимок состояния юнитов ----------
 
-        /// <summary>Байт на одного героя в снимке: номер, позиция, поворот, скорость по земле.</summary>
-        public const int SnapshotEntrySize = 4 + 12 + 4 + 8;
+        /// <summary>Сколько юнитов кладём в одно сообщение снимка (чтобы оно поместилось в один пакет).</summary>
+        public const int SnapshotUnitsPerMessage = 28;
+        public const int SnapshotEntryMaxSize = 4 + 1 + 12 + 2 + 4 + 8 + 8;
 
-        public struct HeroState
+        [Flags]
+        public enum StateFlags : byte
+        {
+            None = 0,
+            Alive = 1,
+            Motion = 2,
+            Mana = 4
+        }
+
+        /// <summary>Состояние юнита в снимке: положение (у подвижных), здоровье, мана.</summary>
+        public struct UnitState
         {
             public int UnitId;
+            public StateFlags Flags;
             public Vector3 Position;
             public float Yaw;
             public Vector2 FlatVelocity;
+            public float Health;
+            public float MaxHealth;
+            public float Mana;
+            public float MaxMana;
+
+            public bool Alive => (Flags & StateFlags.Alive) != 0;
+            public bool HasMotion => (Flags & StateFlags.Motion) != 0;
         }
 
-        public static void Write(FastBufferWriter w, in HeroState s)
+        public static void Write(FastBufferWriter w, in UnitState s)
         {
             w.WriteValueSafe(s.UnitId);
-            w.WriteValueSafe(s.Position);
-            w.WriteValueSafe(s.Yaw);
-            w.WriteValueSafe(s.FlatVelocity);
+            w.WriteValueSafe((byte)s.Flags);
+            if ((s.Flags & StateFlags.Motion) != 0)
+            {
+                w.WriteValueSafe(s.Position);
+                w.WriteValueSafe((ushort)Mathf.RoundToInt(Mathf.Repeat(s.Yaw, 360f) / 360f * 65535f));
+                w.WriteValueSafe(PackSpeed(s.FlatVelocity.x));
+                w.WriteValueSafe(PackSpeed(s.FlatVelocity.y));
+            }
+            w.WriteValueSafe(s.Health);
+            w.WriteValueSafe(s.MaxHealth);
+            if ((s.Flags & StateFlags.Mana) != 0)
+            {
+                w.WriteValueSafe(s.Mana);
+                w.WriteValueSafe(s.MaxMana);
+            }
         }
 
-        public static HeroState ReadState(FastBufferReader r)
+        public static UnitState ReadUnitState(FastBufferReader r)
         {
-            var s = new HeroState();
+            var s = new UnitState();
             r.ReadValueSafe(out s.UnitId);
-            r.ReadValueSafe(out s.Position);
-            r.ReadValueSafe(out s.Yaw);
-            r.ReadValueSafe(out s.FlatVelocity);
+            r.ReadValueSafe(out byte flags);
+            s.Flags = (StateFlags)flags;
+            if ((s.Flags & StateFlags.Motion) != 0)
+            {
+                r.ReadValueSafe(out s.Position);
+                r.ReadValueSafe(out ushort yaw);
+                s.Yaw = yaw / 65535f * 360f;
+                r.ReadValueSafe(out short vx);
+                r.ReadValueSafe(out short vz);
+                s.FlatVelocity = new Vector2(vx / 100f, vz / 100f);
+            }
+            r.ReadValueSafe(out s.Health);
+            r.ReadValueSafe(out s.MaxHealth);
+            if ((s.Flags & StateFlags.Mana) != 0)
+            {
+                r.ReadValueSafe(out s.Mana);
+                r.ReadValueSafe(out s.MaxMana);
+            }
             return s;
+        }
+
+        private static short PackSpeed(float v) => (short)Mathf.Clamp(Mathf.RoundToInt(v * 100f), short.MinValue, short.MaxValue);
+
+        // ---------- События боя ----------
+
+        public enum EventType : byte
+        {
+            UnitSpawn = 1,
+            Despawn = 2,
+            Died = 3,
+            Revived = 4,
+            AttackStart = 5,
+            AttackCancel = 6,
+            CastBegan = 7,
+            Cast = 8,
+            TeleportBegin = 9,
+            TeleportEnd = 10,
+            WeatherState = 11,
+            WeatherWarning = 12,
+            Lightning = 13
+        }
+
+        /// <summary>Вид юнита, который клиент должен создать сам (UnitSpawn).</summary>
+        public enum SpawnKind : byte
+        {
+            LaneCreep = 1,
+            Neutral = 2
+        }
+
+        /// <summary>
+        /// Событие боя. Одна структура на все виды: какие поля значат что — см. EventType.
+        /// UnitSpawn: Unit, Kind, A (ближний бой 1/дальний 0 или тип лагеря), B (номер крипа), Team, Flag (усиленный), Point, F (поворот).
+        /// Despawn/Died/Revived: Unit (+ Other — убийца). AttackStart: Unit, Other (цель), F (замах). AttackCancel: Unit.
+        /// CastBegan: Unit, A (слот). Cast: Unit, A (слот), B (уровень), Other (цель), Point.
+        /// TeleportBegin: Unit, Point, F (длительность). TeleportEnd: Unit, Flag (долетел).
+        /// WeatherState: A (сейчас), B (следующая), F (время смены). WeatherWarning: B, F. Lightning: Point, F (задержка).
+        /// </summary>
+        public struct GameEvent
+        {
+            public EventType Type;
+            public int Unit;
+            public int Other;
+            public byte Kind;
+            public byte A;
+            public byte B;
+            public byte Team;
+            public bool Flag;
+            public Vector3 Point;
+            public float F;
+        }
+
+        public static void Write(FastBufferWriter w, in GameEvent e)
+        {
+            w.WriteValueSafe((byte)e.Type);
+            switch (e.Type)
+            {
+                case EventType.UnitSpawn:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Kind);
+                    w.WriteValueSafe(e.A);
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.Team);
+                    w.WriteValueSafe(e.Flag);
+                    w.WriteValueSafe(e.Point);
+                    w.WriteValueSafe(e.F);
+                    break;
+                case EventType.Despawn:
+                case EventType.Revived:
+                case EventType.AttackCancel:
+                    w.WriteValueSafe(e.Unit);
+                    break;
+                case EventType.Died:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Other);
+                    break;
+                case EventType.AttackStart:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Other);
+                    w.WriteValueSafe(e.F);
+                    break;
+                case EventType.CastBegan:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.A);
+                    break;
+                case EventType.Cast:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.A);
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.Other);
+                    w.WriteValueSafe(e.Point);
+                    break;
+                case EventType.TeleportBegin:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Point);
+                    w.WriteValueSafe(e.F);
+                    break;
+                case EventType.TeleportEnd:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Flag);
+                    break;
+                case EventType.WeatherState:
+                    w.WriteValueSafe(e.A);
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.F);
+                    break;
+                case EventType.WeatherWarning:
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.F);
+                    break;
+                case EventType.Lightning:
+                    w.WriteValueSafe(e.Point);
+                    w.WriteValueSafe(e.F);
+                    break;
+            }
+        }
+
+        public static GameEvent ReadEvent(FastBufferReader r)
+        {
+            var e = new GameEvent();
+            r.ReadValueSafe(out byte type);
+            e.Type = (EventType)type;
+            switch (e.Type)
+            {
+                case EventType.UnitSpawn:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Kind);
+                    r.ReadValueSafe(out e.A);
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.Team);
+                    r.ReadValueSafe(out e.Flag);
+                    r.ReadValueSafe(out e.Point);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.Despawn:
+                case EventType.Revived:
+                case EventType.AttackCancel:
+                    r.ReadValueSafe(out e.Unit);
+                    break;
+                case EventType.Died:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Other);
+                    break;
+                case EventType.AttackStart:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Other);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.CastBegan:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.A);
+                    break;
+                case EventType.Cast:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.A);
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.Other);
+                    r.ReadValueSafe(out e.Point);
+                    break;
+                case EventType.TeleportBegin:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Point);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.TeleportEnd:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Flag);
+                    break;
+                case EventType.WeatherState:
+                    r.ReadValueSafe(out e.A);
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.WeatherWarning:
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.Lightning:
+                    r.ReadValueSafe(out e.Point);
+                    r.ReadValueSafe(out e.F);
+                    break;
+                default:
+                    throw new InvalidDataException($"Unknown event type {type}");
+            }
+            return e;
+        }
+
+        // ---------- Состояние героя (каждому игроку — своё) ----------
+
+        public const int AbilitySlots = 4;
+        public const int ItemSlots = 6;
+
+        /// <summary>Уровень, опыт, золото, способности, предметы и свитки героя. Золото — только владельцу.</summary>
+        public sealed class HeroState
+        {
+            public int UnitId;
+            public byte Level;
+            public float Xp;
+            /// <summary>-1 — золото не передаётся (чужой герой).</summary>
+            public int Gold;
+            public byte SkillPoints;
+            public readonly byte[] AbilityLevels = new byte[AbilitySlots];
+            public readonly float[] CooldownRemaining = new float[AbilitySlots];
+            public readonly float[] CooldownTotal = new float[AbilitySlots];
+            public readonly string[] Items = new string[ItemSlots];
+            public readonly int[] Charges = new int[ItemSlots];
+            public byte TeleportCharges;
+            public float TeleportCooldown;
+        }
+
+        public static void Write(FastBufferWriter w, HeroState s)
+        {
+            w.WriteValueSafe(s.UnitId);
+            w.WriteValueSafe(s.Level);
+            w.WriteValueSafe(s.Xp);
+            w.WriteValueSafe(s.Gold);
+            w.WriteValueSafe(s.SkillPoints);
+            for (int i = 0; i < AbilitySlots; i++)
+            {
+                w.WriteValueSafe(s.AbilityLevels[i]);
+                w.WriteValueSafe(s.CooldownRemaining[i]);
+                w.WriteValueSafe(s.CooldownTotal[i]);
+            }
+            for (int i = 0; i < ItemSlots; i++)
+            {
+                w.WriteValueSafe(s.Items[i] ?? string.Empty);
+                w.WriteValueSafe((byte)Mathf.Clamp(s.Charges[i], 0, 255));
+            }
+            w.WriteValueSafe(s.TeleportCharges);
+            w.WriteValueSafe(s.TeleportCooldown);
+        }
+
+        public static void Read(FastBufferReader r, HeroState s)
+        {
+            r.ReadValueSafe(out s.UnitId);
+            r.ReadValueSafe(out s.Level);
+            r.ReadValueSafe(out s.Xp);
+            r.ReadValueSafe(out s.Gold);
+            r.ReadValueSafe(out s.SkillPoints);
+            for (int i = 0; i < AbilitySlots; i++)
+            {
+                r.ReadValueSafe(out byte level);
+                r.ReadValueSafe(out float remaining);
+                r.ReadValueSafe(out float total);
+                s.AbilityLevels[i] = level;
+                s.CooldownRemaining[i] = remaining;
+                s.CooldownTotal[i] = total;
+            }
+            for (int i = 0; i < ItemSlots; i++)
+            {
+                r.ReadValueSafe(out string item);
+                r.ReadValueSafe(out byte charges);
+                s.Items[i] = item;
+                s.Charges[i] = charges;
+            }
+            r.ReadValueSafe(out s.TeleportCharges);
+            r.ReadValueSafe(out s.TeleportCooldown);
         }
 
         // ---------- Буферы ----------

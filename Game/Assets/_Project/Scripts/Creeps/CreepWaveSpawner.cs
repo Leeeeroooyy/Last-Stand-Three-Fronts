@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using LastStand.Core;
 using LastStand.Map;
@@ -29,6 +30,12 @@ namespace LastStand.Creeps
         private MatchConfig config;
         private float nextWaveTime;
         private Transform creepRoot;
+
+        /// <summary>Появился крип линии: (юнит, ближний бой?, сторона, усиленный?) — сервер сообщает клиентам.</summary>
+        public static event Action<Unit, bool, TeamSide, bool> CreepSpawned;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => CreepSpawned = null;
 
         public int WaveNumber { get; private set; }
         public float NextWaveTime => nextWaveTime;
@@ -92,34 +99,48 @@ namespace LastStand.Creeps
         {
             if (def == null)
                 return;
-            GameObject prefab = def.PrefabFor(sp.Side);
-            if (prefab == null)
-                return;
-
             // Строй: ряды по 3, ближний бой впереди.
             int row = index / 3, col = index % 3;
             Vector3 forward = sp.Point.forward;
             Vector3 right = Vector3.Cross(Vector3.up, forward);
             Vector3 pos = sp.Point.position + right * ((col - 1) * 1.3f) - forward * (row * 1.5f);
 
-            GameObject go = Instantiate(prefab, pos, sp.Point.rotation, creepRoot);
-            var unit = go.GetComponent<Unit>();
             bool mega = IsMega(sp.Side, sp.Lane, def.type);
+            Unit unit = CreateCreep(config, def, sp.Side, mega, pos, sp.Point.rotation, creepRoot);
+            if (unit == null)
+                return;
+            unit.gameObject.name = $"{unit.DisplayName} ({sp.Side} {sp.Lane})";
+
+            var motor = unit.GetComponent<UnitMotor>();
+            motor.EnsureOnNavMesh();
+            var ai = unit.GetComponent<CreepAI>();
+            ai.AssignLane(path);
+            CreepSpawned?.Invoke(unit, def == config.meleeCreep, sp.Side, mega);
+        }
+
+        /// <summary>
+        /// Модель и характеристики крипа линии без поведения (маршрут, NavMesh — у вызывающего).
+        /// Общий код для сервера и для копий крипов у клиентов сетевой игры.
+        /// </summary>
+        public static Unit CreateCreep(MatchConfig config, CreepDefinition def, TeamSide side, bool mega,
+            Vector3 position, Quaternion rotation, Transform parent)
+        {
+            GameObject prefab = def != null ? def.PrefabFor(side) : null;
+            if (prefab == null)
+                return null;
+            GameObject go = Instantiate(prefab, position, rotation, parent);
+            var unit = go.GetComponent<Unit>();
             UnitStats stats = mega ? def.stats.Scaled(config.megaHealthMultiplier, config.megaDamageMultiplier) : def.stats;
             string label = mega ? "Mega " + def.creepName : def.creepName;
-            unit.Setup(label, UnitKind.Creep, sp.Side, stats, def.bodyRadius, def.barHeight);
+            unit.Setup(label, UnitKind.Creep, side, stats, def.bodyRadius, def.barHeight);
             if (mega)
                 go.transform.localScale *= 1.15f;
-            go.name = $"{label} ({sp.Side} {sp.Lane})";
-
-            var motor = go.GetComponent<UnitMotor>();
-            motor.EnsureOnNavMesh();
-            var ai = go.GetComponent<CreepAI>();
-            ai.AssignLane(path);
+            go.name = $"{label} ({side})";
 
             var death = go.GetComponent<UnitDeathHandler>();
             if (death != null && config.unitDeathVfx != null && death.DeathVfx == null)
                 death.DeathVfx = config.unitDeathVfx;
+            return unit;
         }
 
         /// <summary>Крипы стороны усилены, если у противника на этой линии разрушены казармы того же типа.</summary>

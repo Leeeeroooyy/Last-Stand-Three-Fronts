@@ -93,6 +93,16 @@ namespace LastStand.Heroes
             }
 
             RespawnRemaining = 0f;
+            if (unit.IsReplica)
+            {
+                // Копия в сетевой игре: возрождает сервер, здесь только ждём его сообщения.
+                while (!unit.IsAlive)
+                    yield return null;
+                SetVisible(true);
+                respawnRoutine = null;
+                Respawned?.Invoke(this);
+                yield break;
+            }
             Transform spawn = match != null ? match.GetHeroSpawn(unit.Team) : null;
             Vector3 pos = spawn != null ? spawn.position : transform.position;
             Quaternion rot = spawn != null ? spawn.rotation : transform.rotation;

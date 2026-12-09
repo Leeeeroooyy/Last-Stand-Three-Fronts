@@ -75,6 +75,24 @@ namespace LastStand.Core
         public const int StructureIdBase = 1_000_000;
         /// <summary>Номера героев игроков: HeroIdBase + номер игрока.</summary>
         public const int HeroIdBase = 2_000_000;
+        /// <summary>Номера, которые клиент сетевой игры выдаёт сам (до получения серверного номера).</summary>
+        public const int ReplicaIdBase = 3_000_000;
+
+        /// <summary>
+        /// Клиент сетевой игры: свои временные номера берутся из отдельного диапазона, чтобы не столкнуться
+        /// с номерами, которые выдаёт сервер (крипы получают серверные номера через <see cref="Reassign"/>).
+        /// </summary>
+        public static void UseReplicaIdRange()
+        {
+            if (nextId < ReplicaIdBase)
+                nextId = ReplicaIdBase;
+            var low = new List<Unit>();
+            foreach (Unit u in units)
+                if (u != null && u.Id < StructureIdBase)
+                    low.Add(u);
+            foreach (Unit u in low)
+                Reassign(u, nextId++);
+        }
 
         /// <summary>Юнит по номеру (null — нет такого или он уже не на карте).</summary>
         public static Unit Find(int id) => id != 0 && byId.TryGetValue(id, out Unit u) && u != null ? u : null;

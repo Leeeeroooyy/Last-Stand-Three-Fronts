@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using LastStand.Core;
 using LastStand.Map;
@@ -85,9 +86,14 @@ namespace LastStand.Creeps
         private MatchConfig config;
         private Transform root;
         private float nextSpawnTime;
-        private MaterialPropertyBlock block;
 
         public IReadOnlyList<NeutralCamp> Camps => camps;
+
+        /// <summary>Появился нейтрал: (юнит, номер типа лагеря, номер крипа в лагере) — сервер сообщает клиентам.</summary>
+        public static event Action<Unit, int, int> NeutralSpawned;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => NeutralSpawned = null;
 
         public void Initialize(MatchConfig matchConfig)
         {
@@ -140,13 +146,10 @@ namespace LastStand.Creeps
 
             Quaternion rotation = Quaternion.Euler(0f, camp.Facing, 0f);
             Vector3 lookPoint = camp.Center + rotation * Vector3.forward * 6f;
+            int campTypeIndex = Array.IndexOf(settings.campTypes, camp.Type);
             for (int i = 0; i < creeps.Length; i++)
             {
                 NeutralCreepSpec spec = creeps[i];
-                bool ownModel = spec.prefab != null;
-                GameObject prefab = ownModel ? spec.prefab : PrefabFor(spec.model);
-                if (prefab == null)
-                    continue;
 
                 // Крипы стоят кругом вокруг центра лагеря, первый (самый крупный) — в центре.
                 Vector3 offset = i == 0 && creeps.Length > 2
@@ -156,44 +159,66 @@ namespace LastStand.Creeps
                 if (NavMesh.SamplePosition(pos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
                     pos = hit.position;
 
-                GameObject go = Instantiate(prefab, pos, rotation, root);
-                go.name = $"{spec.name} (Neutral)";
-
-                // Префаб — крип линии: поведение линии заменяем на нейтральное.
-                var laneAi = go.GetComponent<CreepAI>();
-                if (laneAi != null)
-                {
-                    laneAi.enabled = false;
-                    Destroy(laneAi);
-                }
-
-                var unit = go.GetComponent<Unit>();
-                CreepDefinition source = spec.model == CreepType.Ranged ? config.rangedCreep : config.meleeCreep;
-                float radius = (source != null ? source.bodyRadius : 0.45f) * spec.scale;
-                float barHeight = (source != null ? source.barHeight : 2.1f) * spec.scale;
-                unit.Setup(spec.name, UnitKind.Creep, TeamSide.Neutral, spec.stats, radius, barHeight);
-                if (!Mathf.Approximately(spec.scale, 1f))
-                    go.transform.localScale *= spec.scale;
-                // Своя модель уже раскрашена; модель линии перекрашиваем, чтобы отличать от крипов линий.
-                if (!ownModel)
-                    Tint(go, spec.tint.a > 0f ? spec.tint : settings.tint);
+                Unit unit = CreateNeutral(config, spec, pos, rotation, root);
+                if (unit == null)
+                    continue;
+                GameObject go = unit.gameObject;
 
                 var motor = go.GetComponent<UnitMotor>();
                 if (motor != null) motor.EnsureOnNavMesh();
-
-                var death = go.GetComponent<UnitDeathHandler>();
-                if (death != null && config.unitDeathVfx != null && death.DeathVfx == null)
-                    death.DeathVfx = config.unitDeathVfx;
 
                 var ai = go.AddComponent<NeutralCreepAI>();
                 ai.Setup(camp, go.transform.position, lookPoint);
                 if (spec.abilities != null && spec.abilities.Length > 0)
                     go.AddComponent<NeutralAbilities>().Setup(camp, spec.abilities);
                 camp.Members.Add(unit);
+                NeutralSpawned?.Invoke(unit, campTypeIndex, i);
             }
         }
 
-        private GameObject PrefabFor(CreepType type)
+        /// <summary>
+        /// Модель и характеристики нейтрала без поведения (ИИ, способности, NavMesh — у вызывающего).
+        /// Общий код для сервера и для копий у клиентов сетевой игры.
+        /// </summary>
+        public static Unit CreateNeutral(MatchConfig config, NeutralCreepSpec spec, Vector3 position, Quaternion rotation,
+            Transform parent)
+        {
+            if (config == null || spec == null)
+                return null;
+            bool ownModel = spec.prefab != null;
+            GameObject prefab = ownModel ? spec.prefab : PrefabFor(config, spec.model);
+            if (prefab == null)
+                return null;
+
+            GameObject go = Instantiate(prefab, position, rotation, parent);
+            go.name = $"{spec.name} (Neutral)";
+
+            // Префаб — крип линии: поведение линии заменяем на нейтральное.
+            var laneAi = go.GetComponent<CreepAI>();
+            if (laneAi != null)
+            {
+                laneAi.enabled = false;
+                Destroy(laneAi);
+            }
+
+            var unit = go.GetComponent<Unit>();
+            CreepDefinition source = spec.model == CreepType.Ranged ? config.rangedCreep : config.meleeCreep;
+            float radius = (source != null ? source.bodyRadius : 0.45f) * spec.scale;
+            float barHeight = (source != null ? source.barHeight : 2.1f) * spec.scale;
+            unit.Setup(spec.name, UnitKind.Creep, TeamSide.Neutral, spec.stats, radius, barHeight);
+            if (!Mathf.Approximately(spec.scale, 1f))
+                go.transform.localScale *= spec.scale;
+            // Своя модель уже раскрашена; модель линии перекрашиваем, чтобы отличать от крипов линий.
+            if (!ownModel && config.neutrals != null)
+                Tint(go, spec.tint.a > 0f ? spec.tint : config.neutrals.tint);
+
+            var death = go.GetComponent<UnitDeathHandler>();
+            if (death != null && config.unitDeathVfx != null && death.DeathVfx == null)
+                death.DeathVfx = config.unitDeathVfx;
+            return unit;
+        }
+
+        private static GameObject PrefabFor(MatchConfig config, CreepType type)
         {
             CreepDefinition def = type == CreepType.Ranged ? config.rangedCreep : config.meleeCreep;
             if (def == null)
@@ -202,7 +227,9 @@ namespace LastStand.Creeps
             return def.duskPrefab != null ? def.duskPrefab : def.dawnPrefab;
         }
 
-        private void Tint(GameObject go, Color tint)
+        private static MaterialPropertyBlock block;
+
+        private static void Tint(GameObject go, Color tint)
         {
             block ??= new MaterialPropertyBlock();
             foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
