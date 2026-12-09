@@ -14,9 +14,10 @@ namespace LastStand.UI
 {
     /// <summary>
     /// Стартовое меню: «Играть» → выбор героя → загрузка карты с затемнением; настройки; авторы; выход.
-    /// Сетевая игра: «Host game» (этот компьютер — сервер) и «Join by IP» → выбор героя → лобби 3×3
-    /// (команды, смена героя) → хост начинает матч, все грузят карту.
-    /// Кнопки сети, поле адреса и лобби создаются в коде по образцу кнопок меню (префаб не меняется).
+    /// Сетевая игра: «Host game» сразу создаёт игру и открывает лобби 3×3; «Join by IP» открывает окно ввода
+    /// адреса, после подключения — то же лобби. В лобби игроки выбирают команду и жмут «Готов», хост начинает
+    /// игру → все выбирают героев → когда выбрали все, грузится карта.
+    /// Кнопки сети, окно адреса и лобби создаются в коде по образцу кнопок меню (префаб не меняется).
     /// Esc возвращает на главную колонку, Enter — дальше (к выбору героя / в бой).
     /// </summary>
     public sealed class MainMenuView : MonoBehaviour
@@ -51,6 +52,8 @@ namespace LastStand.UI
         private const float ConnectTimeout = 15f;
         private LobbyView lobby;
         private bool inLobby;
+        private bool pickPrompted;
+        private CanvasGroup joinGroup;
 
         private void Awake()
         {
@@ -64,6 +67,8 @@ namespace LastStand.UI
             fade.blocksRaycasts = true;
             if (loadingText != null) loadingText.alpha = 0f;
 
+            // Сервер ищет героев игроков по имени в этом списке.
+            MatchSetup.Roster = heroSelect.Roster;
             BuildNetworkControls();
             BuildLobby();
             play.onClick.AddListener(OpenSolo);
@@ -89,7 +94,7 @@ namespace LastStand.UI
         {
             NetworkSession.Connected -= OnNetConnected;
             NetworkSession.Disconnected -= OnNetDisconnected;
-            NetworkSession.MatchStarting -= OnNetMatchStarting;
+            NetworkSession.LobbyChanged -= OnLobbyChanged;
         }
 
         private void Update()
@@ -117,7 +122,8 @@ namespace LastStand.UI
             {
                 if (current == mainGroup) OpenSolo();
                 else if (current == heroSelect.Group) StartMatch();
-                else if (current == lobby.Group && NetworkSession.IsServer) StartLobbyMatch();
+                else if (current == lobby.Group) ReadyOrStart();
+                else if (current == joinGroup) ConnectToHost();
             }
         }
 
@@ -144,7 +150,7 @@ namespace LastStand.UI
         /// <summary>Мгновенно показывает одну панель и скрывает остальные.</summary>
         private void SnapTo(CanvasGroup visible)
         {
-            foreach (CanvasGroup g in new[] { mainGroup, heroSelect.Group, settingsView.Group, creditsGroup, lobby.Group })
+            foreach (CanvasGroup g in new[] { mainGroup, heroSelect.Group, settingsView.Group, creditsGroup, lobby.Group, joinGroup })
             {
                 SetVisible(g, g == visible, instant: true);
                 g.transform.localScale = Vector3.one;
@@ -186,55 +192,19 @@ namespace LastStand.UI
         {
             if (loading || !heroSelect.Confirm())
                 return;
-            // Уже в лобби: «Lock in» меняет героя и возвращает в лобби.
+            // Сетевая игра: «Lock in» подтверждает героя, карта грузится, когда выберут все.
             if (inLobby)
             {
+                Click();
                 if (MatchSetup.SelectedHero != null)
-                    NetworkSession.RequestHero(MatchSetup.SelectedHero.heroName);
+                    NetworkSession.LockHero(MatchSetup.SelectedHero.heroName);
                 Open(lobby.Group);
                 return;
             }
             loading = true;
             Click();
-
-            switch (MatchSetup.Mode)
-            {
-                case MatchMode.Host:
-                    if (!NetworkSession.StartHost(MatchSetup.DefaultPort, out string hostError))
-                    {
-                        loading = false;
-                        ShowStatus(hostError.ToUpperInvariant());
-                        return;
-                    }
-                    loading = false;
-                    EnterLobby();
-                    break;
-
-                case MatchMode.Client:
-                    NetworkSession.Connected -= OnNetConnected;
-                    NetworkSession.Disconnected -= OnNetDisconnected;
-                    NetworkSession.MatchStarting -= OnNetMatchStarting;
-                    NetworkSession.Connected += OnNetConnected;
-                    NetworkSession.Disconnected += OnNetDisconnected;
-                    NetworkSession.MatchStarting += OnNetMatchStarting;
-                    if (!NetworkSession.StartClient(MatchSetup.JoinAddress, MatchSetup.SelectedHero.heroName,
-                            string.Empty, out string joinError))
-                    {
-                        loading = false;
-                        ShowStatus(joinError.ToUpperInvariant());
-                        return;
-                    }
-                    connecting = true;
-                    connectDeadline = Time.unscaledTime + ConnectTimeout;
-                    current.interactable = false;
-                    ShowStatus($"CONNECTING TO {MatchSetup.JoinAddress}...  (ESC — CANCEL)");
-                    break;
-
-                default:
-                    MatchSetup.Mode = MatchMode.Offline;
-                    StartCoroutine(LoadMatch());
-                    break;
-            }
+            MatchSetup.Mode = MatchMode.Offline;
+            StartCoroutine(LoadMatch());
         }
 
         // ---------- Сетевая игра ----------
@@ -246,17 +216,32 @@ namespace LastStand.UI
             Open(heroSelect.Group);
         }
 
+        /// <summary>«Host game»: игра создаётся сразу, хост попадает в лобби.</summary>
         private void OpenHost()
         {
             if (loading) return;
-            MatchSetup.Mode = MatchMode.Host;
-            ShowStatus($"HOST: PICK A HERO, THEN LOCK IN — PLAYERS GATHER IN THE LOBBY  ·  PORT {MatchSetup.DefaultPort}");
-            Open(heroSelect.Group);
+            Click();
+            HookSession();
+            if (!NetworkSession.StartHost(MatchSetup.DefaultPort, out string hostError))
+            {
+                ShowStatus(hostError.ToUpperInvariant());
+                return;
+            }
+            EnterLobby();
         }
 
+        /// <summary>«Join by IP»: окно ввода адреса хоста.</summary>
         private void OpenJoin()
         {
             if (loading) return;
+            Open(joinGroup);
+            if (addressField != null) addressField.ActivateInputField();
+        }
+
+        /// <summary>Окно адреса → «Connect»: подключение, после него — лобби.</summary>
+        private void ConnectToHost()
+        {
+            if (loading || connecting) return;
             string address = addressField != null ? addressField.text : MatchSetup.JoinAddress;
             if (!NetworkSession.TryParseAddress(address, out _, out _))
             {
@@ -265,10 +250,29 @@ namespace LastStand.UI
                 if (addressField != null) addressField.ActivateInputField();
                 return;
             }
+            Click();
             MatchSetup.JoinAddress = address.Trim();
-            MatchSetup.Mode = MatchMode.Client;
-            ShowStatus($"JOIN {MatchSetup.JoinAddress}: PICK A HERO, THEN LOCK IN");
-            Open(heroSelect.Group);
+            HookSession();
+            if (!NetworkSession.StartClient(MatchSetup.JoinAddress, string.Empty, string.Empty, out string joinError))
+            {
+                ShowStatus(joinError.ToUpperInvariant());
+                return;
+            }
+            loading = true;
+            connecting = true;
+            connectDeadline = Time.unscaledTime + ConnectTimeout;
+            current.interactable = false;
+            ShowStatus($"CONNECTING TO {MatchSetup.JoinAddress}...  (ESC — CANCEL)");
+        }
+
+        private void HookSession()
+        {
+            NetworkSession.Connected -= OnNetConnected;
+            NetworkSession.Disconnected -= OnNetDisconnected;
+            NetworkSession.LobbyChanged -= OnLobbyChanged;
+            NetworkSession.Connected += OnNetConnected;
+            NetworkSession.Disconnected += OnNetDisconnected;
+            NetworkSession.LobbyChanged += OnLobbyChanged;
         }
 
         private void OnNetConnected()
@@ -297,15 +301,35 @@ namespace LastStand.UI
             ShowStatus($"DISCONNECTED: {text}");
         }
 
-        /// <summary>Клиент: хост начал матч (или матч уже идёт, когда мы подключились) — грузим карту.</summary>
-        private void OnNetMatchStarting()
+        /// <summary>
+        /// Этап сетевой игры сменился: начался выбор героев — открываем выбор (один раз, дальше — кнопка «Pick hero»);
+        /// герой выбран и матч начался (или уже шёл, когда мы подключились) — грузим карту.
+        /// </summary>
+        private void OnLobbyChanged()
         {
-            if (loading || (!connecting && !inLobby))
+            if (!inLobby || loading || !NetworkSession.TryGetLocalEntry(out NetProtocol.LobbyEntry me))
                 return;
-            connecting = false;
-            loading = true;
-            if (loadingText != null) loadingText.alpha = 0f;
-            StartCoroutine(LoadMatch());
+            NetProtocol.LobbyPhase phase = NetworkSession.Phase;
+            if (phase == NetProtocol.LobbyPhase.Lobby)
+            {
+                pickPrompted = false;
+                return;
+            }
+            if (!me.Locked)
+            {
+                if (!pickPrompted && current != heroSelect.Group)
+                {
+                    pickPrompted = true;
+                    Open(heroSelect.Group);
+                }
+                return;
+            }
+            if (phase == NetProtocol.LobbyPhase.Started)
+            {
+                loading = true;
+                if (loadingText != null) loadingText.alpha = 0f;
+                StartCoroutine(LoadMatch());
+            }
         }
 
         // ---------- Лобби ----------
@@ -325,26 +349,34 @@ namespace LastStand.UI
                 NetworkSession.RequestTeam(NetworkSession.LocalTeam == TeamSide.Dawn ? TeamSide.Dusk : TeamSide.Dawn);
             });
             lobby.ChangeHeroButton.onClick.AddListener(() => Open(heroSelect.Group));
-            lobby.StartButton.onClick.AddListener(StartLobbyMatch);
+            lobby.StartButton.onClick.AddListener(ReadyOrStart);
             lobby.LeaveButton.onClick.AddListener(LeaveLobby);
         }
 
         private void EnterLobby()
         {
             inLobby = true;
+            pickPrompted = false;
             if (loadingText != null) loadingText.alpha = 0f;
             Open(lobby.Group);
             lobby.Refresh();
+            // Подключились к игре, где уже выбирают героев или идёт матч.
+            OnLobbyChanged();
         }
 
-        private void StartLobbyMatch()
+        /// <summary>Кнопка лобби: у хоста — «Начать игру» (когда все готовы), у остальных — «Готов» / «Не готов».</summary>
+        private void ReadyOrStart()
         {
-            if (loading || !inLobby || !NetworkSession.IsServer)
+            if (loading || !inLobby || NetworkSession.Phase != NetProtocol.LobbyPhase.Lobby)
                 return;
-            loading = true;
             Click();
-            NetworkSession.BeginMatch();
-            StartCoroutine(LoadMatch());
+            if (NetworkSession.IsServer)
+            {
+                if (!NetworkSession.BeginPicking())
+                    lobby.ShowStatus("NOT EVERYONE IS READY YET");
+            }
+            else if (NetworkSession.TryGetLocalEntry(out NetProtocol.LobbyEntry me))
+                NetworkSession.RequestReady(!me.Ready);
         }
 
         private void LeaveLobby()
@@ -381,17 +413,43 @@ namespace LastStand.UI
         {
             if (settings == null || addressField != null)
                 return;
-            Transform column = settings.transform.parent;
 
             Button host = CloneButton(settings, "HostGame", "HOST GAME", new Vector2(-102f, -335f), new Vector2(196f, 62f), 18f);
             Button join = CloneButton(settings, "JoinByIp", "JOIN BY IP", new Vector2(102f, -335f), new Vector2(196f, 62f), 18f);
             host.onClick.AddListener(OpenHost);
             join.onClick.AddListener(OpenJoin);
+            BuildJoinDialog();
+        }
+
+        /// <summary>Окно «Join by IP»: поле адреса хоста, «Connect» и «Back». Как остальные панели — во весь экран.</summary>
+        private void BuildJoinDialog()
+        {
+            Transform parent = heroSelect.Group.transform.parent;
+            var root = new GameObject("JoinByIpDialog", typeof(RectTransform), typeof(CanvasGroup));
+            root.layer = parent.gameObject.layer;
+            var rt = (RectTransform)root.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            rt.SetSiblingIndex(heroSelect.Group.transform.GetSiblingIndex() + 1);
+            joinGroup = root.GetComponent<CanvasGroup>();
 
             TMP_Text style = settings.GetComponentInChildren<TMP_Text>(true);
-            addressField = BuildAddressField(column, settings.GetComponent<Image>(), style,
-                new Vector2(0f, -398f), new Vector2(400f, 46f));
-            addressField.onSubmit.AddListener(_ => OpenJoin());
+            Image frameStyle = settings.GetComponent<Image>();
+            LobbyView.MakeImage(rt, "Dialog", Vector2.zero, new Vector2(620f, 320f), new Color(0.04f, 0.05f, 0.08f, 0.92f), frameStyle);
+            LobbyView.MakeText(rt, "Title", style, "JOIN BY IP", new Vector2(0f, 105f), new Vector2(560f, 54f), 36f,
+                new Color(0.988f, 0.898f, 0.69f));
+            LobbyView.MakeText(rt, "Hint", style, "ASK THE HOST FOR THE ADDRESS SHOWN IN THEIR LOBBY", new Vector2(0f, 60f),
+                new Vector2(580f, 30f), 15f, new Color(0.66f, 0.71f, 0.78f, 0.8f));
+            addressField = BuildAddressField(rt, frameStyle, style, new Vector2(0f, 5f), new Vector2(440f, 50f));
+            addressField.onSubmit.AddListener(_ => ConnectToHost());
+
+            Button connect = LobbyView.CloneButton(settings, rt, "Connect", "CONNECT", new Vector2(-115f, -90f), new Vector2(210f, 60f));
+            Button back = LobbyView.CloneButton(settings, rt, "Back", "BACK", new Vector2(115f, -90f), new Vector2(210f, 60f));
+            connect.onClick.AddListener(ConnectToHost);
+            back.onClick.AddListener(() => Open(mainGroup));
+            SetVisible(joinGroup, false, instant: true);
         }
 
         private static Button CloneButton(Button source, string name, string label, Vector2 position, Vector2 size, float fontSize)

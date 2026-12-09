@@ -18,7 +18,7 @@ namespace LastStand.Net
     public static class NetProtocol
     {
         /// <summary>Версия протокола: клиент с другой версией не будет принят.</summary>
-        public const int Version = 3;
+        public const int Version = 4;
 
         /// <summary>Клиент загрузил карту и готов получать мир (клиент → сервер).</summary>
         public const string Ready = "LS.Ready";
@@ -484,24 +484,41 @@ namespace LastStand.Net
 
         // ---------- Лобби ----------
 
+        /// <summary>Этап сетевой игры до матча.</summary>
+        public enum LobbyPhase : byte
+        {
+            /// <summary>Сбор игроков: команды, «Готов».</summary>
+            Lobby = 0,
+            /// <summary>Хост начал игру: все выбирают героев.</summary>
+            Picking = 1,
+            /// <summary>Герои выбраны, матч идёт (новые игроки выбирают героя и сразу входят).</summary>
+            Started = 2
+        }
+
         /// <summary>Игрок в лобби.</summary>
         public struct LobbyEntry
         {
             public int PlayerId;
             public TeamSide Team;
             public string Name;
+            /// <summary>Выбранный герой (пусто — ещё не выбран).</summary>
             public string HeroName;
+            /// <summary>Нажал «Готов» (хост готов всегда).</summary>
+            public bool Ready;
+            /// <summary>Подтвердил героя на этапе выбора.</summary>
+            public bool Locked;
         }
 
         public enum LobbyRequestKind : byte
         {
             SetTeam = 1,
-            SetHero = 2
+            SetReady = 2,
+            LockHero = 3
         }
 
-        public static void WriteLobby(FastBufferWriter w, bool started, System.Collections.Generic.List<LobbyEntry> entries)
+        public static void WriteLobby(FastBufferWriter w, LobbyPhase phase, System.Collections.Generic.List<LobbyEntry> entries)
         {
-            w.WriteValueSafe(started);
+            w.WriteValueSafe((byte)phase);
             int count = Mathf.Min(entries.Count, byte.MaxValue);
             w.WriteValueSafe((byte)count);
             for (int i = 0; i < count; i++)
@@ -511,13 +528,16 @@ namespace LastStand.Net
                 w.WriteValueSafe((byte)e.Team);
                 w.WriteValueSafe(e.Name ?? string.Empty);
                 w.WriteValueSafe(e.HeroName ?? string.Empty);
+                w.WriteValueSafe(e.Ready);
+                w.WriteValueSafe(e.Locked);
             }
         }
 
-        public static void ReadLobby(FastBufferReader r, out bool started, System.Collections.Generic.List<LobbyEntry> entries)
+        public static void ReadLobby(FastBufferReader r, out LobbyPhase phase, System.Collections.Generic.List<LobbyEntry> entries)
         {
             entries.Clear();
-            r.ReadValueSafe(out started);
+            r.ReadValueSafe(out byte phaseByte);
+            phase = (LobbyPhase)phaseByte;
             r.ReadValueSafe(out byte count);
             for (int i = 0; i < count; i++)
             {
@@ -527,6 +547,8 @@ namespace LastStand.Net
                 e.Team = (TeamSide)team;
                 r.ReadValueSafe(out e.Name);
                 r.ReadValueSafe(out e.HeroName);
+                r.ReadValueSafe(out e.Ready);
+                r.ReadValueSafe(out e.Locked);
                 entries.Add(e);
             }
         }

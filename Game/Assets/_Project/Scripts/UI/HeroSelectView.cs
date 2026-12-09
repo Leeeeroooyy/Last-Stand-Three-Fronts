@@ -47,6 +47,8 @@ namespace LastStand.UI
         public CanvasGroup Group => group;
         public Button BackButton => back;
         public Button LockInButton => lockIn;
+        /// <summary>Все герои экрана выбора (по сети герой передаётся именем и ищется здесь).</summary>
+        public HeroRoster Roster => roster;
 
         private void Awake()
         {

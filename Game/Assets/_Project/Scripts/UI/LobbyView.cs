@@ -12,8 +12,9 @@ using UnityEngine.UI;
 namespace LastStand.UI
 {
     /// <summary>
-    /// Лобби сетевой игры 3×3: две колонки (Dawn и Dusk) по три места, у каждого игрока — имя и герой.
-    /// Игрок может перейти в другую команду и сменить героя; хост начинает матч. Панель собирается в коде
+    /// Лобби сетевой игры 3×3: две колонки (Dawn и Dusk) по три места. В лобби игроки выбирают команду
+    /// и жмут «Готов»; когда готовы все, хост начинает игру — все выбирают героев, после выбора грузится карта.
+    /// Панель собирается в коде
     /// по образцу кнопок и текста главного меню (префаб меню не меняется). Данные — NetworkSession.LobbyEntries.
     /// </summary>
     public sealed class LobbyView : MonoBehaviour
@@ -84,8 +85,8 @@ namespace LastStand.UI
 
             var buttonSize = new Vector2(210f, 60f);
             view.SwitchTeamButton = CloneButton(buttonTemplate, rt, "SwitchTeam", "SWITCH TEAM", new Vector2(-345f, -175f), buttonSize);
-            view.ChangeHeroButton = CloneButton(buttonTemplate, rt, "ChangeHero", "CHANGE HERO", new Vector2(-115f, -175f), buttonSize);
-            view.StartButton = CloneButton(buttonTemplate, rt, "StartGame", "START GAME", new Vector2(115f, -175f), buttonSize);
+            view.ChangeHeroButton = CloneButton(buttonTemplate, rt, "PickHero", "PICK HERO", new Vector2(-115f, -175f), buttonSize);
+            view.StartButton = CloneButton(buttonTemplate, rt, "ReadyOrStart", "READY", new Vector2(115f, -175f), buttonSize);
             view.LeaveButton = CloneButton(buttonTemplate, rt, "Leave", "LEAVE", new Vector2(345f, -175f), buttonSize);
             view.status = MakeText(rt, "Status", textStyle, string.Empty, new Vector2(0f, -250f), new Vector2(940f, 34f), 17f, Muted);
             return view;
@@ -99,34 +100,68 @@ namespace LastStand.UI
             IReadOnlyList<NetProtocol.LobbyEntry> entries = NetworkSession.LobbyEntries;
             int localId = NetworkSession.LocalPlayerId;
             bool host = NetworkSession.IsServer;
+            NetProtocol.LobbyPhase phase = NetworkSession.Phase;
 
             int dawn = 0, dusk = 0;
-            TeamSide localTeam = TeamSide.Neutral;
+            bool hasLocal = false;
+            NetProtocol.LobbyEntry local = default;
             foreach (NetProtocol.LobbyEntry e in entries)
             {
                 bool me = e.PlayerId == localId;
-                if (me) localTeam = e.Team;
+                if (me) { local = e; hasLocal = true; }
                 if (e.Team == TeamSide.Dawn && dawn < dawnSlots.Length)
-                    Fill(dawnSlots[dawn], dawnFrames[dawn++], e, me);
+                    Fill(dawnSlots[dawn], dawnFrames[dawn++], e, me, phase);
                 else if (e.Team == TeamSide.Dusk && dusk < duskSlots.Length)
-                    Fill(duskSlots[dusk], duskFrames[dusk++], e, me);
+                    Fill(duskSlots[dusk], duskFrames[dusk++], e, me, phase);
             }
             for (int i = dawn; i < dawnSlots.Length; i++) Empty(dawnSlots[i], dawnFrames[i]);
             for (int i = dusk; i < duskSlots.Length; i++) Empty(duskSlots[i], duskFrames[i]);
 
-            TeamSide other = localTeam == TeamSide.Dawn ? TeamSide.Dusk : TeamSide.Dawn;
+            bool inLobby = phase == NetProtocol.LobbyPhase.Lobby;
+            TeamSide other = local.Team == TeamSide.Dawn ? TeamSide.Dusk : TeamSide.Dawn;
             int otherCount = other == TeamSide.Dawn ? dawn : dusk;
-            SwitchTeamButton.interactable = localTeam != TeamSide.Neutral && otherCount < NetworkSession.TeamSize;
-            ChangeHeroButton.interactable = localTeam != TeamSide.Neutral;
-            StartButton.interactable = host && !NetworkSession.MatchStarted;
-            SetLabel(StartButton, host ? "START GAME" : "WAITING...");
+            SwitchTeamButton.interactable = hasLocal && inLobby && otherCount < NetworkSession.TeamSize;
+            ChangeHeroButton.interactable = hasLocal && !inLobby && !local.Locked;
+
+            if (host)
+            {
+                SetLabel(StartButton, "START GAME");
+                StartButton.interactable = inLobby && NetworkSession.AllReady;
+            }
+            else
+            {
+                SetLabel(StartButton, local.Ready ? "NOT READY" : "READY");
+                StartButton.interactable = hasLocal && inLobby;
+            }
 
             info.SetText(host
                 ? $"HOSTING ON PORT {MatchSetup.DefaultPort}  ·  FRIENDS JOIN BY IP: {LocalAddresses()}"
-                : $"CONNECTED TO {MatchSetup.JoinAddress}  ·  THE HOST STARTS THE GAME");
-            status.SetText(host
-                ? $"{entries.Count} / {NetworkSession.MaxPlayers} PLAYERS  ·  ENTER — START  ·  ESC — CLOSE THE GAME"
-                : $"{entries.Count} / {NetworkSession.MaxPlayers} PLAYERS  ·  ESC — LEAVE");
+                : $"CONNECTED TO {MatchSetup.JoinAddress}");
+
+            int ready = 0, locked = 0;
+            foreach (NetProtocol.LobbyEntry e in entries)
+            {
+                if (e.Ready) ready++;
+                if (e.Locked) locked++;
+            }
+            string players = $"{entries.Count} / {NetworkSession.MaxPlayers} PLAYERS";
+            switch (phase)
+            {
+                case NetProtocol.LobbyPhase.Lobby:
+                    status.SetText(host
+                        ? (NetworkSession.AllReady
+                            ? $"{players}  ·  EVERYONE IS READY — PRESS START GAME"
+                            : $"{players}  ·  WAITING FOR PLAYERS TO PRESS READY ({ready}/{entries.Count})")
+                        : $"{players}  ·  PRESS READY, THEN THE HOST STARTS THE GAME");
+                    break;
+                case NetProtocol.LobbyPhase.Picking:
+                    status.SetText($"PICKING HEROES  ·  {locked}/{entries.Count} LOCKED IN"
+                                   + (hasLocal && !local.Locked ? "  ·  PICK YOUR HERO" : "  ·  WAITING FOR OTHERS"));
+                    break;
+                default:
+                    status.SetText(hasLocal && !local.Locked ? "THE MATCH IS ON  ·  PICK YOUR HERO TO JOIN" : "LOADING THE MATCH...");
+                    break;
+            }
         }
 
         public void ShowStatus(string text)
@@ -134,11 +169,16 @@ namespace LastStand.UI
             if (status != null) status.SetText(text);
         }
 
-        private static void Fill(TMP_Text text, Image frame, NetProtocol.LobbyEntry e, bool me)
+        private static void Fill(TMP_Text text, Image frame, NetProtocol.LobbyEntry e, bool me, NetProtocol.LobbyPhase phase)
         {
-            string hero = string.IsNullOrEmpty(e.HeroName) ? "—" : e.HeroName.ToUpperInvariant();
             string name = string.IsNullOrEmpty(e.Name) ? $"PLAYER {e.PlayerId}" : e.Name.ToUpperInvariant();
-            text.SetText(me ? $"{name} (YOU)  ·  <color=#FCE5B0>{hero}</color>" : $"{name}  ·  <color=#FCE5B0>{hero}</color>");
+            if (me) name += " (YOU)";
+            string state = phase == NetProtocol.LobbyPhase.Lobby
+                ? (e.Ready ? "<color=#8FE39A>READY</color>" : "<color=#A8B5C7>NOT READY</color>")
+                : e.Locked && !string.IsNullOrEmpty(e.HeroName)
+                    ? $"<color=#FCE5B0>{e.HeroName.ToUpperInvariant()}</color>"
+                    : "<color=#A8B5C7>PICKING...</color>";
+            text.SetText($"{name}  ·  {state}");
             text.color = me ? Gold : Cream;
             Color c = frame.color;
             c.a = me ? 0.3f : 0.18f;
@@ -178,7 +218,7 @@ namespace LastStand.UI
 
         // ---------- Сборка интерфейса ----------
 
-        private static Image MakeImage(RectTransform parent, string name, Vector2 position, Vector2 size, Color color, Image style)
+        internal static Image MakeImage(RectTransform parent, string name, Vector2 position, Vector2 size, Color color, Image style)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.layer = parent.gameObject.layer;
@@ -194,11 +234,11 @@ namespace LastStand.UI
                 image.type = style.type;
             }
             image.color = color;
-            image.raycastTarget = name == "Panel";
+            image.raycastTarget = name == "Panel" || name == "Dialog";
             return image;
         }
 
-        private static TMP_Text MakeText(RectTransform parent, string name, TMP_Text style, string value, Vector2 position,
+        internal static TMP_Text MakeText(RectTransform parent, string name, TMP_Text style, string value, Vector2 position,
             Vector2 size, float fontSize, Color color)
         {
             var go = new GameObject(name, typeof(RectTransform));
@@ -224,7 +264,7 @@ namespace LastStand.UI
             return text;
         }
 
-        private static Button CloneButton(Button source, RectTransform parent, string name, string label, Vector2 position, Vector2 size)
+        internal static Button CloneButton(Button source, RectTransform parent, string name, string label, Vector2 position, Vector2 size)
         {
             GameObject go = Instantiate(source.gameObject, parent);
             go.name = name;
