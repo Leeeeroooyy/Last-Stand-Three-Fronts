@@ -52,6 +52,30 @@ namespace LastStand.Core
             Unregistered = null;
         }
 
+        /// <summary>
+        /// Дать юниту заранее известный номер. Нужно в сети: постройки и герои должны иметь одинаковые номера
+        /// на сервере и у клиентов, иначе приказ «атаковать юнита N» попадёт не в того.
+        /// Выделенные номера берутся из диапазонов <see cref="StructureIdBase"/> и <see cref="HeroIdBase"/>,
+        /// которые не пересекаются с обычной нумерацией (крипы, нейтралы).
+        /// </summary>
+        public static void Reassign(Unit unit, int id)
+        {
+            if (unit == null || id == 0 || unit.Id == id)
+                return;
+            if (byId.TryGetValue(id, out Unit other) && other != null && other != unit)
+                Debug.LogWarning($"[Units] Номер {id} уже занят юнитом {other.name}, переназначаю на {unit.name}.");
+            if (unit.Id != 0 && byId.TryGetValue(unit.Id, out Unit known) && known == unit)
+                byId.Remove(unit.Id);
+            unit.AssignId(id);
+            if (units.Contains(unit))
+                byId[id] = unit;
+        }
+
+        /// <summary>Номера построек: StructureIdBase + порядковый номер (см. MatchBootstrap).</summary>
+        public const int StructureIdBase = 1_000_000;
+        /// <summary>Номера героев игроков: HeroIdBase + номер игрока.</summary>
+        public const int HeroIdBase = 2_000_000;
+
         /// <summary>Юнит по номеру (null — нет такого или он уже не на карте).</summary>
         public static Unit Find(int id) => id != 0 && byId.TryGetValue(id, out Unit u) && u != null ? u : null;
 

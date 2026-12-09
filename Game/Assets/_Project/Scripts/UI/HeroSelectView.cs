@@ -188,6 +188,7 @@ namespace LastStand.UI
             if (selected == null || !selected.Available)
                 return false;
             MatchSetup.SelectedHero = selected.hero;
+            MatchSetup.Roster = roster;
             return true;
         }
 

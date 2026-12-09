@@ -2,6 +2,7 @@ using System.Collections;
 using LastStand.Audio;
 using LastStand.Core;
 using LastStand.Match;
+using LastStand.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -12,6 +13,8 @@ namespace LastStand.UI
 {
     /// <summary>
     /// Стартовое меню: «Играть» → выбор героя → загрузка карты с затемнением; настройки; авторы; выход.
+    /// Сетевая игра: «Host game» (этот компьютер — сервер) и «Join by IP» → выбор героя → запуск/подключение.
+    /// Кнопки сети и поле адреса создаются в коде по образцу кнопок меню (префаб не меняется).
     /// Esc возвращает на главную колонку, Enter — дальше (к выбору героя / в бой).
     /// </summary>
     public sealed class MainMenuView : MonoBehaviour
@@ -38,6 +41,13 @@ namespace LastStand.UI
         private Coroutine switching;
         private bool loading;
 
+        // Сеть
+        private TMP_InputField addressField;
+        private bool addressFocused;
+        private bool connecting;
+        private float connectDeadline;
+        private const float ConnectTimeout = 15f;
+
         private void Awake()
         {
             Time.timeScale = 1f;
@@ -50,7 +60,8 @@ namespace LastStand.UI
             fade.blocksRaycasts = true;
             if (loadingText != null) loadingText.alpha = 0f;
 
-            play.onClick.AddListener(() => Open(heroSelect.Group));
+            BuildNetworkControls();
+            play.onClick.AddListener(OpenSolo);
             settings.onClick.AddListener(() => Open(settingsView.Group));
             credits.onClick.AddListener(() => Open(creditsGroup));
             quit.onClick.AddListener(Quit);
@@ -60,18 +71,42 @@ namespace LastStand.UI
             heroSelect.LockInButton.onClick.AddListener(StartMatch);
         }
 
-        private void Start() => StartCoroutine(FadeTo(0f, 0.8f));
+        private void Start()
+        {
+            StartCoroutine(FadeTo(0f, 0.8f));
+            // Вернулись из сетевой игры из-за обрыва — показываем почему.
+            string reason = NetworkSession.TakeDisconnectReason();
+            if (!string.IsNullOrEmpty(reason))
+                ShowStatus($"DISCONNECTED: {reason.ToUpperInvariant()}");
+        }
+
+        private void OnDestroy()
+        {
+            NetworkSession.Connected -= OnNetConnected;
+            NetworkSession.Disconnected -= OnNetDisconnected;
+        }
 
         private void Update()
         {
             Keyboard kb = Keyboard.current;
-            if (kb == null || loading || KeyBindings.BlocksInput)
+            if (connecting)
+            {
+                if (Time.unscaledTime > connectDeadline)
+                    FailConnect("NO ANSWER FROM HOST");
+                else if (kb != null && kb.escapeKey.wasPressedThisFrame)
+                    FailConnect("CANCELLED");
+                return;
+            }
+            // Пока вводится адрес, Enter и Esc относятся к полю, а не к меню.
+            bool typing = addressFocused || (addressField != null && addressField.isFocused);
+            addressFocused = addressField != null && addressField.isFocused;
+            if (kb == null || loading || KeyBindings.BlocksInput || typing)
                 return;
             if (kb.escapeKey.wasPressedThisFrame && current != mainGroup)
                 Open(mainGroup);
             else if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame)
             {
-                if (current == mainGroup) Open(heroSelect.Group);
+                if (current == mainGroup) OpenSolo();
                 else if (current == heroSelect.Group) StartMatch();
             }
         }
@@ -143,7 +178,229 @@ namespace LastStand.UI
                 return;
             loading = true;
             Click();
+
+            switch (MatchSetup.Mode)
+            {
+                case MatchMode.Host:
+                    if (!NetworkSession.StartHost(MatchSetup.DefaultPort, out string hostError))
+                    {
+                        loading = false;
+                        ShowStatus(hostError.ToUpperInvariant());
+                        return;
+                    }
+                    StartCoroutine(LoadMatch());
+                    break;
+
+                case MatchMode.Client:
+                    NetworkSession.Connected -= OnNetConnected;
+                    NetworkSession.Disconnected -= OnNetDisconnected;
+                    NetworkSession.Connected += OnNetConnected;
+                    NetworkSession.Disconnected += OnNetDisconnected;
+                    if (!NetworkSession.StartClient(MatchSetup.JoinAddress, MatchSetup.SelectedHero.heroName,
+                            string.Empty, out string joinError))
+                    {
+                        loading = false;
+                        ShowStatus(joinError.ToUpperInvariant());
+                        return;
+                    }
+                    connecting = true;
+                    connectDeadline = Time.unscaledTime + ConnectTimeout;
+                    current.interactable = false;
+                    ShowStatus($"CONNECTING TO {MatchSetup.JoinAddress}...  (ESC — CANCEL)");
+                    break;
+
+                default:
+                    MatchSetup.Mode = MatchMode.Offline;
+                    StartCoroutine(LoadMatch());
+                    break;
+            }
+        }
+
+        // ---------- Сетевая игра ----------
+
+        private void OpenSolo()
+        {
+            if (loading) return;
+            MatchSetup.Mode = MatchMode.Offline;
+            Open(heroSelect.Group);
+        }
+
+        private void OpenHost()
+        {
+            if (loading) return;
+            MatchSetup.Mode = MatchMode.Host;
+            ShowStatus($"HOST: PICK A HERO, THEN LOCK IN  ·  PORT {MatchSetup.DefaultPort}");
+            Open(heroSelect.Group);
+        }
+
+        private void OpenJoin()
+        {
+            if (loading) return;
+            string address = addressField != null ? addressField.text : MatchSetup.JoinAddress;
+            if (!NetworkSession.TryParseAddress(address, out _, out _))
+            {
+                Click();
+                ShowStatus("ENTER THE HOST'S IP ADDRESS, E.G. 192.168.1.20");
+                if (addressField != null) addressField.ActivateInputField();
+                return;
+            }
+            MatchSetup.JoinAddress = address.Trim();
+            MatchSetup.Mode = MatchMode.Client;
+            ShowStatus($"JOIN {MatchSetup.JoinAddress}: PICK A HERO, THEN LOCK IN");
+            Open(heroSelect.Group);
+        }
+
+        private void OnNetConnected()
+        {
+            if (!connecting)
+                return;
+            connecting = false;
+            ShowStatus("CONNECTED");
             StartCoroutine(LoadMatch());
+        }
+
+        private void OnNetDisconnected(string reason)
+        {
+            if (!connecting)
+                return;
+            FailConnect(string.IsNullOrEmpty(reason) ? "CONNECTION FAILED" : reason.ToUpperInvariant());
+        }
+
+        private void FailConnect(string message)
+        {
+            connecting = false;
+            loading = false;
+            NetworkSession.Shutdown();
+            if (current != null) current.interactable = true;
+            ShowStatus($"CAN'T JOIN: {message}");
+        }
+
+        private void ShowStatus(string text)
+        {
+            if (loadingText == null)
+                return;
+            loadingText.alpha = 1f;
+            loadingText.SetText(text);
+        }
+
+        /// <summary>
+        /// Кнопки «Host game», «Join by IP» и поле адреса под главной колонкой. Делаются копией кнопки
+        /// «Settings», поэтому выглядят как остальное меню и не требуют пересборки префаба.
+        /// </summary>
+        private void BuildNetworkControls()
+        {
+            if (settings == null || addressField != null)
+                return;
+            Transform column = settings.transform.parent;
+
+            Button host = CloneButton(settings, "HostGame", "HOST GAME", new Vector2(-102f, -335f), new Vector2(196f, 62f), 18f);
+            Button join = CloneButton(settings, "JoinByIp", "JOIN BY IP", new Vector2(102f, -335f), new Vector2(196f, 62f), 18f);
+            host.onClick.AddListener(OpenHost);
+            join.onClick.AddListener(OpenJoin);
+
+            TMP_Text style = settings.GetComponentInChildren<TMP_Text>(true);
+            addressField = BuildAddressField(column, settings.GetComponent<Image>(), style,
+                new Vector2(0f, -398f), new Vector2(400f, 46f));
+            addressField.onSubmit.AddListener(_ => OpenJoin());
+        }
+
+        private static Button CloneButton(Button source, string name, string label, Vector2 position, Vector2 size, float fontSize)
+        {
+            GameObject go = Instantiate(source.gameObject, source.transform.parent);
+            go.name = name;
+            var rt = (RectTransform)go.transform;
+            rt.anchoredPosition = position;
+            rt.sizeDelta = size;
+            var button = go.GetComponent<Button>();
+            button.onClick.RemoveAllListeners();
+            TMP_Text text = go.GetComponentInChildren<TMP_Text>(true);
+            if (text != null)
+            {
+                text.rectTransform.sizeDelta = new Vector2(size.x - 16f, size.y - 12f);
+                text.enableAutoSizing = false;
+                text.fontSize = fontSize;
+                text.SetText(label);
+            }
+            return button;
+        }
+
+        private static TMP_InputField BuildAddressField(Transform parent, Image frameStyle, TMP_Text textStyle,
+            Vector2 position, Vector2 size)
+        {
+            // Собираем на выключенном объекте: TMP_InputField должен получить ссылки до OnEnable.
+            var go = new GameObject("HostAddress", typeof(RectTransform));
+            go.SetActive(false);
+            go.layer = parent.gameObject.layer;
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = position;
+            rt.sizeDelta = size;
+
+            var frame = go.AddComponent<Image>();
+            if (frameStyle != null)
+            {
+                frame.sprite = frameStyle.sprite;
+                frame.type = frameStyle.type;
+            }
+            frame.color = new Color(0.62f, 0.62f, 0.7f, 0.95f);
+
+            var area = new GameObject("TextArea", typeof(RectTransform), typeof(RectMask2D));
+            area.layer = go.layer;
+            var areaRt = (RectTransform)area.transform;
+            areaRt.SetParent(rt, false);
+            areaRt.anchorMin = Vector2.zero;
+            areaRt.anchorMax = Vector2.one;
+            areaRt.offsetMin = new Vector2(16f, 6f);
+            areaRt.offsetMax = new Vector2(-16f, -6f);
+
+            TextMeshProUGUI text = MakeFieldText(areaRt, "Text", textStyle, new Color(1f, 0.95f, 0.85f, 1f));
+            TextMeshProUGUI placeholder = MakeFieldText(areaRt, "Placeholder", textStyle, new Color(0.75f, 0.72f, 0.66f, 0.6f));
+            placeholder.SetText("HOST IP, E.G. 192.168.1.20");
+            placeholder.fontStyle = FontStyles.Italic;
+            placeholder.fontSize = 16f;
+
+            var field = go.AddComponent<TMP_InputField>();
+            field.targetGraphic = frame;
+            field.textViewport = areaRt;
+            field.textComponent = text;
+            field.placeholder = placeholder;
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            field.contentType = TMP_InputField.ContentType.Standard;
+            field.characterLimit = 64;
+            field.caretColor = new Color(1f, 0.9f, 0.6f, 1f);
+            field.customCaretColor = true;
+            field.selectionColor = new Color(0.9f, 0.75f, 0.35f, 0.35f);
+            Navigation nav = field.navigation;
+            nav.mode = Navigation.Mode.None;
+            field.navigation = nav;
+            field.text = MatchSetup.JoinAddress;
+
+            go.SetActive(true);
+            return field;
+        }
+
+        private static TextMeshProUGUI MakeFieldText(RectTransform parent, string name, TMP_Text style, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = parent.gameObject.layer;
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var text = go.AddComponent<TextMeshProUGUI>();
+            if (style != null)
+            {
+                text.font = style.font;
+                text.fontSharedMaterial = style.font != null ? style.font.material : style.fontSharedMaterial;
+            }
+            text.fontSize = 20f;
+            text.color = color;
+            text.alignment = TextAlignmentOptions.Center;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.raycastTarget = false;
+            return text;
         }
 
         private IEnumerator LoadMatch()

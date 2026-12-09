@@ -199,6 +199,13 @@ namespace LastStand.Match
 
         public void Restart()
         {
+            // В сетевой игре один участник не может перезапустить матч за всех — выходим в меню.
+            if (LastStand.Net.NetworkSession.IsActive)
+            {
+                LastStand.Net.NetworkSession.Shutdown();
+                ExitToMenu();
+                return;
+            }
             GamePause.Set(false);
             Time.timeScale = 1f;
             Scene scene = SceneManager.GetActiveScene();
@@ -218,6 +225,7 @@ namespace LastStand.Match
         /// <summary>Выход в стартовое меню (если сцена меню есть в Build Settings, иначе — перезапуск матча).</summary>
         public void ExitToMenu()
         {
+            LastStand.Net.NetworkSession.Shutdown();
             GamePause.Set(false);
             Time.timeScale = 1f;
             if (Application.CanStreamedLevelBeLoaded(SceneNames.MainMenu))

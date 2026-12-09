@@ -23,13 +23,18 @@ namespace LastStand.Units
         private Vector3 faceTarget;
         private bool hasFaceTarget;
         private Coroutine dashRoutine;
+        private bool remoteDriven;
+        private Vector3 remoteVelocity;
 
         public bool IsDashing { get; private set; }
         public bool IsReady => agent != null && agent.enabled && agent.isOnNavMesh;
         public bool CanMove => unit.IsAlive && !unit.IsStunned && !unit.IsRooted && !IsDashing && IsReady;
         public bool HasDestination => hasDestination;
         public Vector3 Destination => destination;
-        public Vector3 Velocity => IsReady ? agent.velocity : Vector3.zero;
+        public Vector3 Velocity => remoteDriven ? remoteVelocity : IsReady ? agent.velocity : Vector3.zero;
+
+        /// <summary>Положение задаёт сеть (клиент): агент NavMesh выключен, движение не считается здесь.</summary>
+        public bool IsRemoteDriven => remoteDriven;
         public NavMeshAgent Agent => agent;
 
         private void Awake()
@@ -46,6 +51,8 @@ namespace LastStand.Units
         /// <summary>Ставит агента на ближайшую точку NavMesh (после спавна или телепорта).</summary>
         public bool EnsureOnNavMesh()
         {
+            if (remoteDriven)
+                return false;
             if (agent.enabled && agent.isOnNavMesh)
                 return true;
             if (!NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 8f, NavMesh.AllAreas))
@@ -61,6 +68,11 @@ namespace LastStand.Units
 
         public void Teleport(Vector3 position, Quaternion rotation)
         {
+            if (remoteDriven)
+            {
+                transform.SetPositionAndRotation(position, rotation);
+                return;
+            }
             StopDash();
             if (NavMesh.SamplePosition(position, out NavMeshHit hit, 8f, NavMesh.AllAreas))
                 position = hit.position;
@@ -124,7 +136,7 @@ namespace LastStand.Units
 
         private void Update()
         {
-            if (!IsReady || IsDashing)
+            if (remoteDriven || !IsReady || IsDashing)
                 return;
 
             agent.speed = unit.MoveSpeed;
@@ -158,6 +170,36 @@ namespace LastStand.Units
             }
         }
 
+        // ---------- Сеть ----------
+
+        /// <summary>
+        /// Включить/выключить управление по сети. Во включённом режиме агент NavMesh выключен,
+        /// а положение, поворот и скорость (для анимации бега) задаёт <see cref="ApplyRemoteState"/>.
+        /// </summary>
+        public void SetRemoteDriven(bool value)
+        {
+            if (remoteDriven == value)
+                return;
+            StopDash();
+            remoteDriven = value;
+            remoteVelocity = Vector3.zero;
+            hasDestination = false;
+            hasFaceTarget = false;
+            if (agent != null)
+                agent.enabled = !value;
+            if (!value)
+                EnsureOnNavMesh();
+        }
+
+        /// <summary>Положение, поворот и скорость, пришедшие с сервера.</summary>
+        public void ApplyRemoteState(Vector3 position, Quaternion rotation, Vector3 velocity)
+        {
+            if (!remoteDriven)
+                return;
+            transform.SetPositionAndRotation(position, rotation);
+            remoteVelocity = velocity;
+        }
+
         // ---------- Рывок ----------
 
         /// <summary>
@@ -166,7 +208,7 @@ namespace LastStand.Units
         /// </summary>
         public void Dash(Vector3 target, float speed, float arcHeight, Action onLand)
         {
-            if (!IsReady)
+            if (remoteDriven || !IsReady)
                 return;
             StopDash();
 

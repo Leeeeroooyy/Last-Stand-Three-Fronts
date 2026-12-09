@@ -5,6 +5,7 @@ using LastStand.Creeps;
 using LastStand.Economy;
 using LastStand.Heroes;
 using LastStand.Map;
+using LastStand.Net;
 using LastStand.Structures;
 using LastStand.UI;
 using LastStand.Units;
@@ -32,6 +33,16 @@ namespace LastStand.Match
 
         private MatchManager match;
         private MatchConfig config;
+        private bool localViewReady;
+
+        /// <summary>Сцена карты готова: постройки настроены, системы матча запущены (до появления героев).</summary>
+        public static MatchBootstrap Instance { get; private set; }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
 
         private void Start()
         {
@@ -43,8 +54,18 @@ namespace LastStand.Match
                 return;
             }
 
+            Instance = this;
             SetupStructures();
             SetupProtection();
+
+            // Клиент сетевой игры только показывает мир: крипов, лес, погоду, золото и башни ведёт сервер,
+            // а героев (и своего тоже) присылает NetMatchSync.
+            if (NetworkSession.IsClientOnly)
+            {
+                MakeWorldReplica();
+                gameObject.AddComponent<NetMatchSync>();
+                return;
+            }
 
             if (creepSpawner == null)
                 creepSpawner = GetComponent<CreepWaveSpawner>();
@@ -63,27 +84,74 @@ namespace LastStand.Match
             if (weather == null) weather = gameObject.AddComponent<WeatherSystem>();
             weather.Initialize(config.weather);
 
-            // Участник за этим компьютером. В сети здесь появятся игроки подключений и боты.
+            // Участник за этим компьютером (в сетевой игре — хост; игроки подключений добавляет NetMatchSync).
             MatchPlayer local = match.AddPlayer(new MatchPlayer
             {
-                Id = 1, Name = "Player", Team = config.playerTeam, IsLocal = true,
-                AutoAttack = GameSettings.AutoAttack
+                Id = NetworkSession.HostPlayerId, Name = NetworkSession.IsServer ? "Host" : "Player",
+                Team = config.playerTeam, IsLocal = true, AutoAttack = GameSettings.AutoAttack
             });
+
+            // Герой с экрана выбора, иначе — герой по умолчанию из конфига (запуск карты напрямую из редактора).
+            HeroDefinition def = MatchSetup.SelectedHero != null && MatchSetup.SelectedHero.prefab != null
+                ? MatchSetup.SelectedHero
+                : config.playerHero;
+            InitializeLocalView(local);
+            SpawnHero(local, def);
+
+            if (NetworkSession.IsServer)
+                gameObject.AddComponent<NetMatchSync>();
+        }
+
+        /// <summary>
+        /// То, что зависит от игрока за этим компьютером: туман войны его команды, HUD, миникарта.
+        /// У клиента вызывается, когда сервер прислал его героя. Повторный вызов ничего не делает.
+        /// </summary>
+        public void InitializeLocalView(MatchPlayer local)
+        {
+            if (localViewReady || local == null || config == null)
+                return;
+            localViewReady = true;
 
             var fog = GetComponent<FogOfWar>();
             if (fog == null) fog = gameObject.AddComponent<FogOfWar>();
             fog.Initialize(config.fogOfWar, local.Team);
 
-            SpawnHero(local);
             EconomyHudView.Attach(config.economy);
             LastStand.UI.Minimap.MinimapView.Attach();
+        }
+
+        /// <summary>
+        /// Клиент сетевой игры: постройки становятся копиями серверных — не получают урон здесь,
+        /// башни не стреляют сами, фонтан не лечит и не бьёт (всё это считает сервер).
+        /// </summary>
+        private void MakeWorldReplica()
+        {
+            foreach (Unit u in UnitRegistry.All)
+                if (u != null && u.IsStructure)
+                    u.SetReplica(true);
+            foreach (TowerAI ai in FindObjectsByType<TowerAI>())
+                ai.enabled = false;
+            foreach (FountainAura aura in FindObjectsByType<FountainAura>())
+                aura.enabled = false;
         }
 
         // ---------- Постройки ----------
 
         private void SetupStructures()
         {
-            foreach (MapStructure s in FindObjectsByType<MapStructure>())
+            // Порядок FindObjectsByType не гарантирован, а номера построек должны совпадать у сервера
+            // и клиентов (приказ «атаковать башню» передаётся номером). Поэтому сортируем по положению.
+            var structures = new List<MapStructure>(FindObjectsByType<MapStructure>());
+            structures.Sort((a, b) =>
+            {
+                Vector3 pa = a.transform.position, pb = b.transform.position;
+                int c = Mathf.RoundToInt(pa.x * 100f).CompareTo(Mathf.RoundToInt(pb.x * 100f));
+                if (c == 0) c = Mathf.RoundToInt(pa.z * 100f).CompareTo(Mathf.RoundToInt(pb.z * 100f));
+                if (c == 0) c = ((int)a.Type).CompareTo((int)b.Type);
+                return c;
+            });
+
+            foreach (MapStructure s in structures)
             {
                 switch (s.Type)
                 {
@@ -132,11 +200,14 @@ namespace LastStand.Match
             }
         }
 
+        private int nextStructureId = UnitRegistry.StructureIdBase;
+
         private Unit MakeStructure(MapStructure s, UnitKind kind, UnitStats stats, string title)
         {
             GameObject go = s.gameObject;
             var unit = go.GetComponent<Unit>();
             if (unit == null) unit = go.AddComponent<Unit>();
+            UnitRegistry.Reassign(unit, ++nextStructureId);
 
             // Радиус и высота полоски — из коллайдера модели.
             float radius = 2f, height = 6f;
@@ -192,43 +263,70 @@ namespace LastStand.Match
                     pair.Value.GetComponent<StructureGuard>().SetProtectors(GuardRule.AllDestroyed, t4s);
         }
 
-        // ---------- Герой игрока ----------
+        // ---------- Герои игроков ----------
 
-        /// <summary>Создать героя участника у точки возрождения его команды.</summary>
-        private void SpawnHero(MatchPlayer player)
+        /// <summary>
+        /// Создать героя участника у точки возрождения его команды (или в указанной точке).
+        /// replica = true — копия героя, которого ведёт сервер: двигается по данным из сети, сама ничего не решает.
+        /// Номер юнита героя — UnitRegistry.HeroIdBase + номер игрока, одинаковый на сервере и у клиентов.
+        /// </summary>
+        public Unit SpawnHero(MatchPlayer player, HeroDefinition def, bool replica = false,
+            Vector3? position = null, Quaternion? rotation = null)
         {
-            // Герой с экрана выбора, иначе — герой по умолчанию из конфига (запуск карты напрямую из редактора).
-            HeroDefinition def = MatchSetup.SelectedHero != null && MatchSetup.SelectedHero.prefab != null
-                ? MatchSetup.SelectedHero
-                : config.playerHero;
+            if (player == null)
+                return null;
             if (def == null || def.prefab == null)
             {
-                Debug.LogWarning("[Match] В MatchConfig не задан герой игрока.", this);
-                return;
+                Debug.LogWarning($"[Match] Нет героя для игрока {player}: в MatchConfig не задан герой игрока.", this);
+                return null;
             }
 
             Transform spawn = match.GetHeroSpawn(player.Team);
-            Vector3 pos = spawn != null ? spawn.position : Vector3.zero;
-            Quaternion rot = spawn != null ? spawn.rotation : Quaternion.identity;
+            Vector3 pos = position ?? (spawn != null ? spawn.position : Vector3.zero);
+            Quaternion rot = rotation ?? (spawn != null ? spawn.rotation : Quaternion.identity);
 
             GameObject go = Instantiate(def.prefab, pos, rot);
             go.name = $"Hero {def.heroName} ({player.Name})";
             var hero = go.GetComponent<Hero>();
             hero.Initialize(def, player.Team);
             player.HeroDefinition = def;
-            go.GetComponent<UnitMotor>().EnsureOnNavMesh();
+            UnitRegistry.Reassign(hero.Unit, UnitRegistry.HeroIdBase + player.Id);
+
+            var motor = go.GetComponent<UnitMotor>();
+            if (replica)
+                MakeHeroReplica(hero);
+            else
+                motor.EnsureOnNavMesh();
 
             match.AssignHero(player, hero.Unit);
 
-            if (!player.IsLocal)
-                return;
-            if (cameraController == null)
-                cameraController = FindAnyObjectByType<MobaCameraController>();
-            if (cameraController != null)
+            if (player.IsLocal)
             {
-                cameraController.FollowTarget = go.transform;
-                cameraController.CenterOn(go.transform.position);
+                if (cameraController == null)
+                    cameraController = FindAnyObjectByType<MobaCameraController>();
+                if (cameraController != null)
+                {
+                    cameraController.FollowTarget = go.transform;
+                    cameraController.CenterOn(go.transform.position);
+                }
             }
+            return hero.Unit;
+        }
+
+        /// <summary>Герой-копия: без своих решений (приказы, автоатака, свиток), положение — из сети.</summary>
+        private static void MakeHeroReplica(Hero hero)
+        {
+            hero.Unit.SetReplica(true);
+            var motor = hero.GetComponent<UnitMotor>();
+            if (motor != null) motor.SetRemoteDriven(true);
+            var controller = hero.GetComponent<HeroController>();
+            if (controller != null) controller.enabled = false;
+            var attack = hero.GetComponent<UnitAttack>();
+            if (attack != null) attack.enabled = false;
+            var teleport = hero.GetComponent<HeroTeleport>();
+            if (teleport != null) teleport.enabled = false;
+            if (hero.GetComponent<NetHeroReplica>() == null)
+                hero.gameObject.AddComponent<NetHeroReplica>();
         }
     }
 }

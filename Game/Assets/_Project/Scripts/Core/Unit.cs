@@ -61,6 +61,15 @@ namespace LastStand.Core
 
         internal void AssignId(int id) => Id = id;
 
+        /// <summary>
+        /// Копия юнита, которого ведёт сервер (клиент в сетевой игре): урон и смерть здесь не считаются,
+        /// положение и состояние приходят по сети.
+        /// </summary>
+        public bool IsReplica { get; private set; }
+
+        /// <summary>Сделать юнита сетевой копией (см. <see cref="IsReplica"/>).</summary>
+        public void SetReplica(bool value) => IsReplica = value;
+
         public string DisplayName => displayName;
         public UnitKind Kind => kind;
         public TeamSide Team => team;
@@ -188,7 +197,7 @@ namespace LastStand.Core
         /// <summary>Наносит урон с учётом брони/сопротивления. Возвращает фактический урон.</summary>
         public float ApplyDamage(DamageInfo info)
         {
-            if (!IsAlive || IsInvulnerable || info.Amount <= 0f)
+            if (!IsAlive || IsInvulnerable || IsReplica || info.Amount <= 0f)
                 return 0f;
 
             float amount = info.Amount;
@@ -241,7 +250,7 @@ namespace LastStand.Core
 
         private void Die(Unit killer)
         {
-            if (!IsAlive)
+            if (!IsAlive || IsReplica)
                 return;
             IsAlive = false;
             health = 0f;

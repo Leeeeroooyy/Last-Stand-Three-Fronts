@@ -147,6 +147,15 @@ namespace LastStand.Controls
 
         private void OnOrderError(string message) => Notify?.Invoke(message);
 
+        /// <summary>Ошибка приказа, которую прислал сервер (сетевая игра: приказ проверяет сервер).</summary>
+        public void ShowServerError(string message)
+        {
+            if (string.IsNullOrEmpty(message))
+                return;
+            Notify?.Invoke(message);
+            GameAudio.PlayUi(error: true);
+        }
+
         /// <summary>Приказ этого игрока отклонён исполнителем (в сети — сервером).</summary>
         private void OnCommandRejected(MatchPlayer player, string reason)
         {

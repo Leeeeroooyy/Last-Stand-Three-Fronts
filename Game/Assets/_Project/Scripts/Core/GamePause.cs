@@ -8,6 +8,12 @@ namespace LastStand.Core
     {
         public static bool IsPaused { get; private set; }
 
+        /// <summary>
+        /// Останавливает ли пауза время. В сетевой игре — нет: матч идёт у всех, меню паузы только
+        /// закрывает управление у этого игрока (ставит NetworkSession).
+        /// </summary>
+        public static bool FreezesTime { get; set; } = true;
+
         /// <summary>Игрок нажал Esc без активного прицеливания — открыть/закрыть меню паузы.</summary>
         public static event Action ToggleRequested;
 
@@ -16,6 +22,7 @@ namespace LastStand.Core
         {
             IsPaused = false;
             ToggleRequested = null;
+            FreezesTime = true;
         }
 
         public static void RequestToggle() => ToggleRequested?.Invoke();
@@ -25,6 +32,8 @@ namespace LastStand.Core
             if (IsPaused == paused)
                 return;
             IsPaused = paused;
+            if (!FreezesTime)
+                return;
             Time.timeScale = paused ? 0f : 1f;
             AudioListener.pause = paused;
         }
