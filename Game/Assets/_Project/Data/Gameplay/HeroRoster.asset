@@ -19,12 +19,12 @@ MonoBehaviour:
     role: 0
     lore: 
     portrait: {fileID: 0}
-  - hero: {fileID: 0}
-    name: Vesper
-    title: the Dusk Blade
+  - hero: {fileID: 11400000, guid: f5449eeff6ba1a7479a5997ee1812409, type: 2}
+    name: ???
+    title: 
     role: 0
-    lore: A duelist who walks between the fronts and strikes where the line is thinnest.
-    portrait: {fileID: 21300000, guid: fe5543891c50002479d5887b3210dfe3, type: 3}
+    lore: 
+    portrait: {fileID: 0}
   - hero: {fileID: 0}
     name: Bastion
     title: the Iron Oath
@@ -43,9 +43,9 @@ MonoBehaviour:
     role: 0
     lore: A Dusk revenant who grows stronger with every soul on the battlefield.
     portrait: {fileID: 21300000, guid: e0137db22d67c2b49b238cb495cd3e9b, type: 3}
-  - hero: {fileID: 0}
-    name: Kael
-    title: the Storm Herald
-    role: 2
-    lore: Calls the storms of the shifting weather down upon his enemies.
-    portrait: {fileID: 21300000, guid: 5e37b09e97a54c4459a9b6769cc4f075, type: 3}
+  - hero: {fileID: 11400000, guid: 51020d444a67e404885f0566bd347a9d, type: 2}
+    name: ???
+    title: 
+    role: 0
+    lore: 
+    portrait: {fileID: 0}

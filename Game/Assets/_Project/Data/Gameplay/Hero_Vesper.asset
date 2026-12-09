@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37000f4e8d7ac314fa0add0021927753, type: 3}
+  m_Name: Hero_Vesper
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Heroes.HeroDefinition
+  heroName: Vesper
+  title: the Dusk Blade
+  role: 0
+  lore: 'A raven-sworn duelist who fights in two disciplines: the long blade for cutting lines, the claws for closing in. Her marks never fade before the debt is paid.'
+  portrait: {fileID: 21300000, guid: 4d7e79fc7efe3c2458d076281df7b9f1, type: 3}
+  cardPortrait: {fileID: 21300000, guid: fe5543891c50002479d5887b3210dfe3, type: 3}
+  accentColor: {r: 0.78, g: 0.55, b: 1, a: 1}
+  prefab: {fileID: 5389631975866963682, guid: d1ebc38b9fb7e344ebdbb77e8548e384, type: 3}
+  stats:
+    maxHealth: 600
+    healthRegen: 1.8
+    maxMana: 280
+    manaRegen: 1.2
+    armor: 4
+    magicResist: 0.25
+    damageMin: 46
+    damageMax: 52
+    attackRange: 1.4
+    baseAttackTime: 1.6
+    attackSpeed: 115
+    attackPoint: 0.3
+    attackBackswing: 0.3
+    projectileSpeed: 0
+    moveSpeed: 6.4
+    turnRate: 1000
+    acquisitionRange: 7
+    visionRange: 14
+    goldBounty: 0
+    goldBountyMax: 0
+    xpBounty: 0
+  growth:
+    health: 80
+    mana: 26
+    damage: 3
+    armor: 0.4
+    attackSpeed: 3
+    healthRegen: 0.1
+    manaRegen: 0.05
+  bodyRadius: 0.45
+  barHeight: 3
+  abilities:
+  - {fileID: 11400000, guid: c7963e7642344f84991671ddb4ff8cad, type: 2}
+  - {fileID: 11400000, guid: d63e702e06e882944937d0ed92574e0f, type: 2}
+  - {fileID: 11400000, guid: e60873ff58b6bf546be18ffa1cfa3f78, type: 2}
+  - {fileID: 11400000, guid: b06516ea9f0b441418192b9d8dd17dc8, type: 2}

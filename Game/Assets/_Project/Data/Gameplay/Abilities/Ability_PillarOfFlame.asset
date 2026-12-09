@@ -1,0 +1,69 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f9660ed9545bd5946b4257dbd4b9a6ac, type: 3}
+  m_Name: Ability_PillarOfFlame
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.DelayedAreaAbility
+  displayName: Pillar of Flame
+  description: After a short delay a pillar of flame erupts at the target point, dealing magic damage and stunning enemies caught in it.
+  icon: {fileID: 21300000, guid: d3fc59fc0a9e45746b65d201c59b97e8, type: 3}
+  element: 1
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 2
+  targetTeam: 0
+  castPoint: 0.4
+  castAnimation: 
+  manaCost:
+  - 100
+  - 110
+  - 120
+  - 130
+  cooldown:
+  - 11
+  - 10
+  - 9
+  - 8
+  castRange:
+  - 10
+  areaRadius:
+  - 2.5
+  lineWidth: 0
+  delay: 0.5
+  damage:
+  - 80
+  - 120
+  - 160
+  - 200
+  damageType: 1
+  stunDuration:
+  - 1.6
+  - 1.8
+  - 2
+  - 2.2
+  stun:
+    id: stun
+    duration: 1.6
+    isDebuff: 1
+    moveSpeedPercent: 0
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 1
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 495232017416787761, guid: 934bbac7d41ad0841aa622e714447dd6, type: 3}
+    vfxHeight: 1.02
+  telegraphVfx: {fileID: 5591502244294878584, guid: 3c7159ff436b35942a0f6558ba8df288, type: 3}
+  impactVfx: {fileID: 2047238696323652632, guid: ac038c9020357b04692c7bbc3677733b, type: 3}
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

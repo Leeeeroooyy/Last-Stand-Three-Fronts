@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37000f4e8d7ac314fa0add0021927753, type: 3}
+  m_Name: Hero_Ignara
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Heroes.HeroDefinition
+  heroName: Ignara
+  title: the Cinder Adept
+  role: 2
+  lore: A runaway acolyte of a hearth temple who learned that a flame fed by every word grows hotter. The more spells she weaves, the faster she moves.
+  portrait: {fileID: 21300000, guid: 8017ec3e501ab0a4698dcec2dcc23acd, type: 3}
+  cardPortrait: {fileID: 21300000, guid: 0f0fd2a134629b44b820dd1cde4f9d93, type: 3}
+  accentColor: {r: 1, g: 0.5, b: 0.15, a: 1}
+  prefab: {fileID: 3478168954536482533, guid: dbfdf2b8691458f48b1e70c03cbc3b0f, type: 3}
+  stats:
+    maxHealth: 540
+    healthRegen: 1.5
+    maxMana: 420
+    manaRegen: 2
+    armor: 1.5
+    magicResist: 0.25
+    damageMin: 42
+    damageMax: 50
+    attackRange: 6.5
+    baseAttackTime: 1.7
+    attackSpeed: 100
+    attackPoint: 0.4
+    attackBackswing: 0.4
+    projectileSpeed: 16
+    moveSpeed: 6
+    turnRate: 1000
+    acquisitionRange: 8
+    visionRange: 14
+    goldBounty: 0
+    goldBountyMax: 0
+    xpBounty: 0
+  growth:
+    health: 70
+    mana: 40
+    damage: 2.6
+    armor: 0.25
+    attackSpeed: 2.5
+    healthRegen: 0.08
+    manaRegen: 0.1
+  bodyRadius: 0.45
+  barHeight: 3
+  abilities:
+  - {fileID: 11400000, guid: bf72c8a06e5ed3d45a00604beb3bce3b, type: 2}
+  - {fileID: 11400000, guid: bcc85afaea5295548851dcb9dc0cb52b, type: 2}
+  - {fileID: 11400000, guid: 8a7a88b29dd6c4240bac4393782d8def, type: 2}
+  - {fileID: 11400000, guid: 9bdeb0b15f0659949a16fbb036c22868, type: 2}

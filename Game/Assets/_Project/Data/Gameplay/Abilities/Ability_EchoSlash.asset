@@ -1,0 +1,72 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b231e0d693c8436e90f14a2ee751ec53, type: 3}
+  m_Name: Ability_EchoSlash
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.EchoSlashAbility
+  displayName: Echo Slash
+  description: 'Vesper cuts through a line in front of her. A moment later the cut echoes along the same line, dealing part of the damage again and slowing. Switches to Blade stance (A): bonus attack damage.'
+  icon: {fileID: 21300000, guid: c6b4086d159218d4780b68dfd845a946, type: 3}
+  element: 0
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 3
+  targetTeam: 0
+  castPoint: 0.2
+  castAnimation: Skill_EchoSlash
+  manaCost:
+  - 70
+  - 80
+  - 90
+  - 100
+  cooldown:
+  - 9
+  - 8
+  - 7
+  - 6
+  castRange:
+  - 6
+  areaRadius:
+  - 0
+  lineWidth: 2.2
+  damage:
+  - 60
+  - 100
+  - 140
+  - 180
+  damageType: 0
+  echoDelay: 0.6
+  echoPercent:
+  - 60
+  echoSlowDuration:
+  - 1
+  - 1.2
+  - 1.4
+  - 1.6
+  echoSlow:
+    id: echo_slash_slow
+    duration: 1
+    isDebuff: 1
+    moveSpeedPercent: -35
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 0
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 0}
+    vfxHeight: 0.5
+  slashVfx: {fileID: 1066354729701793739, guid: afe208b0a40514346bc832b4b538f732, type: 3}
+  sweepTime: 0.12
+  vfxHeight: 1
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

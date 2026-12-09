@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5543bf3d19d54da88c88f0ca7fb56c17, type: 3}
+  m_Name: Ability_RavensVeil
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.VeilAbility
+  displayName: Raven's Veil
+  description: Vesper bursts into a cloud of black feathers and smoke. Enemies around her take magic damage and any raven marks on them tear open at once. Enemies inside the cloud are slowed and silenced; Vesper gains move and attack speed.
+  icon: {fileID: 21300000, guid: 4dca121055123b949a71e0e9e6bb9a99, type: 3}
+  element: 0
+  isUltimate: 1
+  maxLevel: 3
+  targeting: 0
+  targetTeam: 0
+  castPoint: 0.15
+  castAnimation: Skill_Veil
+  manaCost:
+  - 125
+  - 175
+  - 225
+  cooldown:
+  - 80
+  - 70
+  - 60
+  castRange:
+  - 0
+  areaRadius:
+  - 5
+  lineWidth: 0
+  duration:
+  - 4
+  - 5
+  - 6
+  tickInterval: 0.25
+  damage:
+  - 100
+  - 175
+  - 250
+  damageType: 1
+  inside:
+    id: veil_smoke
+    duration: 0.6
+    isDebuff: 1
+    moveSpeedPercent: -30
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 2
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 0}
+    vfxHeight: 0.5
+  hasteDuration:
+  - 4
+  - 5
+  - 6
+  hasteMovePercent:
+  - 20
+  - 25
+  - 30
+  hasteAttackSpeed:
+  - 40
+  - 60
+  - 80
+  hasteId: veil_haste
+  cloudVfx: {fileID: 6932814540056249463, guid: 3f728f5d9288c11478f72fe2e822735b, type: 3}
+  cloudRepeat: 1.2
+  castVfx: {fileID: 6856064618072349987, guid: a22a48533c7a5d843be7a0c3b4d3e90f, type: 3}
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}
+  hasteVfx: {fileID: 3986872177481364575, guid: f169291bd95cedc43b78d2e5ec1cc9e7, type: 3}

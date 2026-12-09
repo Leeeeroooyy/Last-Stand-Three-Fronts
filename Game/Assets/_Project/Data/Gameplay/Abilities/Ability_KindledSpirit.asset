@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 832c1e2ce4ba457ab34dd4b05ef8ee90, type: 3}
+  m_Name: Ability_KindledSpirit
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.KindledSpiritPassive
+  displayName: Kindled Spirit
+  description: 'Every spell Ignara casts stokes the fire within her: a stack of attack and move speed, up to 3 stacks. Each new spell refreshes all stacks.'
+  icon: {fileID: 21300000, guid: b52993550b58edf46a836c249e9e7c6a, type: 3}
+  element: 1
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 4
+  targetTeam: 1
+  castPoint: 0
+  castAnimation: 
+  manaCost:
+  - 0
+  cooldown:
+  - 0
+  castRange:
+  - 0
+  areaRadius:
+  - 0
+  lineWidth: 0
+  statusId: kindled_spirit
+  maxStacks: 3
+  stackDuration: 10
+  attackSpeedPerStack:
+  - 15
+  - 25
+  - 35
+  - 45
+  moveSpeedPercentPerStack:
+  - 2
+  - 3
+  - 4
+  - 5
+  auraVfx: {fileID: 4849760030601193668, guid: a1e2e8f0530592c46bb71f96cbeb00e9, type: 3}

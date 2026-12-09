@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3172a5a7053f4c1b8f7eee57fd982bd7, type: 3}
+  m_Name: Ability_RavenMark
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.RavenMarkPassive
+  displayName: Raven Mark
+  description: 'Vesper''s attacks leave raven marks on an enemy. Every fourth hit on the same enemy tears the marks open: bonus physical damage and a slow. Marks fade after 5 seconds without hits.'
+  icon: {fileID: 21300000, guid: 7900276b880ae2349a71f07c5f80e3fc, type: 3}
+  element: 0
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 4
+  targetTeam: 0
+  castPoint: 0
+  castAnimation: 
+  manaCost:
+  - 0
+  cooldown:
+  - 0
+  castRange:
+  - 0
+  areaRadius:
+  - 0
+  lineWidth: 0
+  hitsToDetonate: 4
+  markDuration: 5
+  bonusDamage:
+  - 40
+  - 70
+  - 100
+  - 130
+  damageType: 0
+  slowDuration:
+  - 1.2
+  - 1.4
+  - 1.6
+  - 1.8
+  slow:
+    id: raven_mark_slow
+    duration: 1.2
+    isDebuff: 1
+    moveSpeedPercent: -40
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 0
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 0}
+    vfxHeight: 0.5
+  detonateVfx: {fileID: 2827338016323679530, guid: 4b5afc2d73603bd4088ec4e97e57a7bf, type: 3}
