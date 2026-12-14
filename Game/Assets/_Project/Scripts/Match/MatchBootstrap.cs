@@ -154,6 +154,7 @@ namespace LastStand.Match
             fog.Initialize(config.fogOfWar, local.Team);
 
             EconomyHudView.Attach(config.economy);
+            SelectedUnitView.Attach();
             LastStand.UI.Minimap.MinimapView.Attach();
         }
 

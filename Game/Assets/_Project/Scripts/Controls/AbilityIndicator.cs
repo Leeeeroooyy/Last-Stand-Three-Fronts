@@ -22,6 +22,8 @@ namespace LastStand.Controls
         private GroundDecal area;
         private GroundDecal line;
         private GroundDecal target;
+        private GroundDecal selection;
+        private static readonly Color SelectionColor = new Color(0.45f, 0.95f, 0.5f, 0.85f);
 
         public void Configure(Material rangeMat, Material areaMat, Material lineMat, Material targetMat)
         {
@@ -37,6 +39,7 @@ namespace LastStand.Controls
             area = new GroundDecal("Area", areaMaterial, transform, 2);
             line = new GroundDecal("Line", lineMaterial, transform, 2);
             target = new GroundDecal("Target", targetMaterial, transform, 3);
+            selection = new GroundDecal("Selection", targetMaterial, transform, 3);
         }
 
         public void ShowAbility(Unit caster, AbilityDefinition def, int level, Vector3 cursor, Unit hovered)
@@ -125,6 +128,24 @@ namespace LastStand.Controls
                 size = Mathf.Min(size, unit.Radius * 2f + 1.6f);
             target.Show(unit.Position, size, size, Quaternion.identity,
                 attackable ? invalidColor : invalidColor * new Color(0.6f, 0.6f, 0.6f, 0.5f), 0.3f);
+        }
+
+        /// <summary>Кольцо под выбранным (ЛКМ) юнитом; null — убрать. Не зависит от остальных подсветок.</summary>
+        public void ShowSelection(Unit unit)
+        {
+            if (selection == null)
+                return;
+            if (unit == null)
+            {
+                selection.Hide();
+                return;
+            }
+            Bounds b = unit.ModelBounds;
+            float scale = unit.transform.lossyScale.x;
+            float size = Mathf.Max(b.extents.x, b.extents.z) * 2f * scale + 0.4f;
+            if (!unit.IsStructure)
+                size = Mathf.Min(size, unit.Radius * 2f + 1.2f);
+            selection.Show(unit.Position, size, size, Quaternion.identity, SelectionColor, 0.28f);
         }
 
         /// <summary>Кольцо дальности атаки героя (режим атаки с ходу).</summary>

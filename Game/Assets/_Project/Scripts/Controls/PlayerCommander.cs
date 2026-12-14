@@ -15,7 +15,8 @@ namespace LastStand.Controls
     /// <summary>
     /// Управление героем игрока в стиле Dota 2:
     /// ПКМ — идти/атаковать, Q/W/E/R — способности (ЛКМ — подтвердить, ПКМ/Esc — отмена),
-    /// A + ЛКМ — атака с ходу, S — стоп, H — удерживать позицию.
+    /// A + ЛКМ — атака с ходу, S — стоп, H — удерживать позицию. ЛКМ по юниту — выбрать его и посмотреть
+    /// характеристики (панель <c>SelectedUnitView</c>), ЛКМ по земле или Esc — снять выбор.
     /// Клавиши физические (раскладка не важна).
     ///
     /// Герою ничего не приказывает напрямую: каждое действие — приказ через PlayerCommands (в сети он уйдёт
@@ -46,6 +47,9 @@ namespace LastStand.Controls
         private float nextRepath;
 
         public Unit HoveredUnit { get; private set; }
+
+        /// <summary>Юнит, выбранный ЛКМ для просмотра характеристик (null — не выбран, показывается свой герой).</summary>
+        public Unit SelectedUnit { get; private set; }
         /// <summary>Слот способности в режиме прицеливания (−1 — нет).</summary>
         public int TargetingSlot => mode == Mode.TargetAbility ? pendingSlot : -1;
 
@@ -65,6 +69,7 @@ namespace LastStand.Controls
         {
             Instance = this;
             PlayerCommandExecutor.Rejected += OnCommandRejected;
+            UiEscape.Register(ClearSelectionOnEscape);
             if (viewCamera == null)
                 viewCamera = Camera.main;
         }
@@ -72,6 +77,7 @@ namespace LastStand.Controls
         private void OnDestroy()
         {
             PlayerCommandExecutor.Rejected -= OnCommandRejected;
+            UiEscape.Unregister(ClearSelectionOnEscape);
             if (Instance == this) Instance = null;
             if (controller != null) controller.OrderError -= OnOrderError;
             if (cursors != null) cursors.ResetCursor();
@@ -101,6 +107,7 @@ namespace LastStand.Controls
             // Свой герой не перехватывает клики по врагам рядом с ним (кроме прицеливания союзной способностью).
             Unit ignore = mode == Mode.TargetAbility && TargetsAllies() ? null : hero;
             HoveredUnit = overUI ? null : UnitPicker.Pick(viewCamera, mousePos, ignore);
+            UpdateSelection();
 
             if (hero == null)
             {
@@ -435,6 +442,10 @@ namespace LastStand.Controls
             if (overUI)
                 return;
 
+            // ЛКМ (как в Dota): по юниту — выбрать его и показать характеристики, по земле — снять выбор.
+            if (mouse.leftButton.wasPressedThisFrame)
+                Select(HoveredUnit);
+
             bool pressed = mouse.rightButton.wasPressedThisFrame;
             bool held = mouse.rightButton.isPressed && Time.unscaledTime >= nextRepath;
             if (!pressed && !held)
@@ -527,6 +538,39 @@ namespace LastStand.Controls
                 return;
             PlayerCommands.Cast(pendingSlot, null, point);
             CancelMode();
+        }
+
+        // ---------- Выбор юнита (ЛКМ) ----------
+
+        /// <summary>Выбрать юнита для просмотра (null или свой герой — снять выбор).</summary>
+        public void Select(Unit unit)
+        {
+            if (unit == hero)
+                unit = null;
+            if (unit == SelectedUnit)
+                return;
+            SelectedUnit = unit;
+            if (unit != null)
+                GameAudio.PlayUi(error: false);
+        }
+
+        /// <summary>Выбор снимается, когда юнит умер, исчез или скрылся в тумане войны.</summary>
+        private void UpdateSelection()
+        {
+            Unit s = SelectedUnit;
+            // s == null при s is not null — объект уже уничтожен.
+            if (s is not null && (s == null || !s.IsAlive || !s.isActiveAndEnabled || !LastStand.Vision.FogOfWar.CanPlayerSee(s)))
+                SelectedUnit = s = null;
+            if (indicator != null)
+                indicator.ShowSelection(s);
+        }
+
+        private bool ClearSelectionOnEscape()
+        {
+            if (SelectedUnit == null || mode != Mode.Normal)
+                return false;
+            SelectedUnit = null;
+            return true;
         }
 
         private void UpdateCursor()
