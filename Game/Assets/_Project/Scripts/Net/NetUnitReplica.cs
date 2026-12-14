@@ -62,6 +62,16 @@ namespace LastStand.Net
         private bool hasShown;
         private float settleUntil;
 
+        // Точка, где герой должен остановиться (конец пути или место приказа «стоп»). Пока сервер ещё идёт
+        // к ней, герой клиента стоит на месте: иначе поправка по отстающему серверу тянет его назад.
+        private Vector3 goal;
+        private bool hasGoal;
+        private float goalUntil;
+        /// <summary>Сколько секунд самое большее ждать, пока сервер дойдёт до точки остановки.</summary>
+        private const float MaxGoalWait = 1.5f;
+        /// <summary>Скорость сервера ниже этой (м/с) — сервер стоит.</summary>
+        private const float StoppedSpeed = 0.2f;
+
         private void Awake()
         {
             motor = GetComponent<UnitMotor>();
@@ -88,6 +98,9 @@ namespace LastStand.Net
             }
             corners = navPath.corners;
             cornerIndex = 1;
+            goal = corners[corners.Length - 1];
+            hasGoal = true;
+            goalUntil = float.MaxValue;
         }
 
         /// <summary>Свой герой: приказ, исход которого знает только сервер (атака, способность) — следуем за ним.
@@ -96,8 +109,33 @@ namespace LastStand.Net
         {
             bool was = corners != null;
             corners = null;
+            hasGoal = false;
             if (was || stopHere)
                 settleUntil = Time.time + SettleTime();
+            if (stopHere && hasShown)
+                HoldAt(shown); // остановились здесь — сервер дойдёт сюда же чуть позже
+        }
+
+        /// <summary>Дошли до конца пути: стоим, пока сервер не догонит (точка остановки остаётся).</summary>
+        private void EndPath()
+        {
+            corners = null;
+            settleUntil = Time.time + SettleTime();
+            if (hasGoal)
+                HoldAt(shown);
+        }
+
+        private void HoldAt(Vector3 point)
+        {
+            goal = point;
+            hasGoal = true;
+            goalUntil = Time.time + MaxGoalWait;
+        }
+
+        private static float FlatDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x, dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         private bool CanPredict() =>
@@ -126,6 +164,7 @@ namespace LastStand.Net
                 shownYaw = yaw;
                 hasShown = true;
                 corners = null;
+                hasGoal = false;
             }
             else if (count > 0 && serverTime <= samples[count - 1].Time)
                 return; // устаревший или повтор
@@ -199,7 +238,17 @@ namespace LastStand.Net
             float dt = Time.deltaTime;
             Sample last = samples[count - 1];
             float ahead = Mathf.Clamp(sync.ServerNow - last.Time + sync.RoundTripTime, 0f, MaxPredictAhead);
-            Vector3 server = last.Position + last.Velocity * ahead;
+            Vector3 extrapolated = last.Velocity * ahead;
+            if (hasGoal)
+            {
+                // Угадывая положение сервера, не уводим его дальше точки остановки: сервер там встанет,
+                // а «проскочивший» прогноз сначала тянет героя вперёд, потом назад.
+                float limit = FlatDistance(last.Position, goal);
+                float length = extrapolated.magnitude;
+                if (length > limit)
+                    extrapolated *= limit / length;
+            }
+            Vector3 server = last.Position + extrapolated;
 
             if (!hasShown || (server - shown).sqrMagnitude > SnapDistance * SnapDistance)
             {
@@ -208,6 +257,7 @@ namespace LastStand.Net
                 shownYaw = last.Yaw;
                 hasShown = true;
                 corners = null;
+                hasGoal = false;
             }
 
             Vector3 velocity;
@@ -242,14 +292,36 @@ namespace LastStand.Net
                 if ((server - shown).sqrMagnitude > MispredictDistance * MispredictDistance)
                     ClearPrediction(false);
                 else if (cornerIndex >= corners.Length)
-                    ClearPrediction(false); // дошли — ждём, пока сервер догонит
+                    EndPath(); // дошли — ждём, пока сервер догонит
+            }
+            else if (hasGoal && ServerStillComing(last))
+            {
+                // Остановились раньше сервера (он отстаёт на задержку связи), а он ещё идёт сюда — стоим.
+                corners = null;
+                velocity = Vector3.zero;
             }
             else
             {
                 corners = null;
+                bool serverStopped = last.Velocity.sqrMagnitude < StoppedSpeed * StoppedSpeed;
+                if (hasGoal)
+                {
+                    // Сервер дошёл (или свернул) — дальше просто следуем за ним.
+                    hasGoal = false;
+                    settleUntil = 0f;
+                }
                 Vector3 target;
                 float targetYaw;
-                if (Time.time < settleUntil)
+                if (serverStopped)
+                {
+                    // Сервер стоит: берём его последнее положение без задержки интерполяции —
+                    // в задержанной точке он ещё «идёт», и герой отъехал бы назад.
+                    target = last.Position;
+                    targetYaw = last.Yaw;
+                    shown = Vector3.Lerp(shown, target, 1f - Mathf.Exp(-12f * dt));
+                    velocity = Vector3.zero;
+                }
+                else if (Time.time < settleUntil)
                 {
                     // Только что остановились: сервер ещё идёт к той же точке — не тянем героя назад.
                     target = server;
@@ -270,6 +342,24 @@ namespace LastStand.Net
                 shownYaw = Mathf.LerpAngle(shownYaw, targetYaw, 1f - Mathf.Exp(-14f * dt));
             }
             Apply(shown, shownYaw, velocity);
+        }
+
+        /// <summary>Сервер ещё идёт к точке остановки своего героя (и ждём не дольше MaxGoalWait).</summary>
+        private bool ServerStillComing(in Sample last)
+        {
+            if (Time.time > goalUntil)
+                return false;
+            Vector3 v = last.Velocity;
+            float speed = Mathf.Sqrt(v.x * v.x + v.z * v.z);
+            if (speed < StoppedSpeed)
+                return false;
+            Vector3 toGoal = goal - last.Position;
+            toGoal.y = 0f;
+            float distance = toGoal.magnitude;
+            if (distance < 0.15f)
+                return false;
+            // Идёт в сторону точки (а не, например, погнался за врагом).
+            return v.x * toGoal.x + v.z * toGoal.z > 0.5f * speed * distance;
         }
 
         private void Apply(Vector3 position, float yaw, Vector3 velocity)
