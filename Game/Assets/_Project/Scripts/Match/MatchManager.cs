@@ -156,6 +156,16 @@ namespace LastStand.Match
             return player;
         }
 
+        /// <summary>Убрать участника из матча (бот уступил место человеку). Его героя удаляет вызывающий.</summary>
+        public void RemovePlayer(MatchPlayer player)
+        {
+            if (player == null || !players.Remove(player))
+                return;
+            if (player == LocalPlayer)
+                LocalPlayer = null;
+            PlayersChanged?.Invoke(player);
+        }
+
         /// <summary>Назначить участнику героя.</summary>
         public void AssignHero(MatchPlayer player, Unit hero)
         {

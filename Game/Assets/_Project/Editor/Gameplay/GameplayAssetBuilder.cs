@@ -127,6 +127,7 @@ namespace LastStand.EditorTools.Gameplay
                 VesperBuilder.Build();
                 IgnaraBuilder.Build();
                 BrandingBuilder.Apply();
+                RefreshVfxCatalog();
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");
             }
             finally
@@ -394,6 +395,7 @@ namespace LastStand.EditorTools.Gameplay
             config.structureDestroyedVfx = vfx.StructureDestroyed;
             config.unitDeathVfx = vfx.UnitDeath;
             config.goldDropVfx = vfx.GoldDrop;
+
             config.audio = BuildAudioLibrary();
             // Свиток телепортации: предмет лавки (добавляется и в уже собранный конфиг) и его эффекты.
             if (config.economy.FindItem(LastStand.Economy.EconomySettings.TeleportScrollId) == null)
@@ -408,6 +410,25 @@ namespace LastStand.EditorTools.Gameplay
         }
 
         // ================= Магазин =================
+
+        /// <summary>
+        /// Список эффектов для сети (MatchConfig.vfxCatalog): все префабы Prefabs/VFX по алфавиту — одинаковый
+        /// у всех копий игры, поэтому сервер передаёт номер эффекта вместо ссылки. Строится в конце Build All,
+        /// когда эффекты всех героев уже созданы.
+        /// </summary>
+        [MenuItem("Last Stand/Gameplay/Refresh Network VFX Catalog")]
+        public static void RefreshVfxCatalog()
+        {
+            MatchConfig config = ExistingConfig;
+            if (config == null)
+                return;
+            config.vfxCatalog = AssetDatabase.FindAssets("t:Prefab", new[] { U.VfxPrefabDir })
+                .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, System.StringComparer.Ordinal)
+                .Select(p => AssetDatabase.LoadAssetAtPath<GameObject>(p)).Where(g => g != null).ToArray();
+            EditorUtility.SetDirty(config);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Last Stand] Сетевой список эффектов: {config.vfxCatalog.Length}.");
+        }
 
         public const string ItemIconsDir = U.Root + "/Art/UI/Items";
 

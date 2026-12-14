@@ -6,6 +6,7 @@ using LastStand.Map;
 using LastStand.Match;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Networking.Transport.Relay;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -29,6 +30,10 @@ namespace LastStand.Net
         public sealed class ClientInfo
         {
             public ulong ClientId;
+            /// <summary>Номер игрока в матче: не меняется, когда игрок переподключается (а номер подключения — новый).</summary>
+            public int PlayerId;
+            /// <summary>Постоянный ключ игрока (из запроса на подключение): по нему вернувшийся получает своего героя.</summary>
+            public string ReconnectKey;
             public string HeroName;
             public string PlayerName;
             /// <summary>Команда, выбранная в лобби.</summary>
@@ -45,7 +50,13 @@ namespace LastStand.Net
         private bool shuttingDown;
         private readonly Dictionary<ulong, ClientInfo> clients = new Dictionary<ulong, ClientInfo>();
         private readonly HashSet<ulong> readyClients = new HashSet<ulong>();
+        /// <summary>Сервер: игроки, которые вышли из идущего матча (по ключу) — их герой ждёт их на карте.</summary>
+        private readonly Dictionary<string, ClientInfo> departed = new Dictionary<string, ClientInfo>();
+        private int nextPlayerId = HostPlayerId + 1;
         private static NetProtocol.LobbyPhase phase;
+        private static bool fillWithBots;
+        private const string FillWithBotsKey = "ls.net_bots";
+        private static LastStand.Bots.BotDifficulty botDifficulty = LastStand.Bots.BotDifficulty.Normal;
 
         // Лобби: у сервера — собирается из clients, у клиента — последнее сообщение сервера.
         private static readonly List<NetProtocol.LobbyEntry> lobby = new List<NetProtocol.LobbyEntry>(MaxPlayers);
@@ -55,6 +66,43 @@ namespace LastStand.Net
 
         /// <summary>Игроки лобби (номер игрока, команда, имя, герой), по номеру игрока.</summary>
         public static IReadOnlyList<NetProtocol.LobbyEntry> LobbyEntries => lobby;
+
+        /// <summary>
+        /// Пустые места займут боты (хост включает в лобби, все видят). Боты уступают место людям,
+        /// которые входят в идущий матч, и подхватывают героя игрока, который вышел, пока он не вернётся.
+        /// </summary>
+        public static bool FillWithBots => Instance != null && fillWithBots;
+
+        /// <summary>Хост: включить или выключить ботов на пустые места (до начала матча). Выбор запоминается.</summary>
+        public static void SetFillWithBots(bool on)
+        {
+            NetworkSession session = Instance;
+            if (session == null || session.manager == null || !session.manager.IsServer
+                || phase == NetProtocol.LobbyPhase.Started || fillWithBots == on)
+                return;
+            fillWithBots = on;
+            PlayerPrefs.SetInt(FillWithBotsKey, on ? 1 : 0);
+            PlayerPrefs.Save();
+            session.BroadcastLobby();
+        }
+
+        /// <summary>Сложность ботов сетевой игры (выбирает хост в лобби, все видят).</summary>
+        public static LastStand.Bots.BotDifficulty BotDifficulty => Instance != null ? botDifficulty : LastStand.Bots.BotDifficulty.Normal;
+
+        /// <summary>Хост: сменить сложность ботов (до начала матча). Выбор общий с одиночной игрой.</summary>
+        public static void SetBotDifficulty(LastStand.Bots.BotDifficulty difficulty)
+        {
+            NetworkSession session = Instance;
+            if (session == null || session.manager == null || !session.manager.IsServer
+                || phase == NetProtocol.LobbyPhase.Started || botDifficulty == difficulty)
+                return;
+            botDifficulty = difficulty;
+            MatchSetup.BotDifficulty = difficulty;
+            session.BroadcastLobby();
+        }
+
+        /// <summary>Сервер: сколько людей в команде (включая вышедших из идущего матча — их места держатся за ними).</summary>
+        public static int CountTeamPlayers(TeamSide team) => Instance != null ? Instance.CountTeam(team) : 0;
 
         /// <summary>Этап: сбор игроков, выбор героев или матч идёт.</summary>
         public static NetProtocol.LobbyPhase Phase => Instance != null ? phase : NetProtocol.LobbyPhase.Lobby;
@@ -67,16 +115,52 @@ namespace LastStand.Net
         {
             int id = LocalPlayerId;
             foreach (NetProtocol.LobbyEntry e in lobby)
-                if (e.PlayerId == id) { entry = e; return true; }
+                if (id != 0 && e.PlayerId == id) { entry = e; return true; }
             entry = default;
             return false;
         }
 
-        /// <summary>Номер игрока за этим компьютером (хост — 1; клиент — когда подключится).</summary>
-        public static int LocalPlayerId =>
-            Instance == null || Instance.manager == null ? 0
-            : Instance.manager.IsServer ? HostPlayerId
-            : Instance.manager.IsConnectedClient ? PlayerIdOf(Instance.manager.LocalClientId) : 0;
+        /// <summary>
+        /// Номер игрока за этим компьютером (хост — 1; клиент — когда сервер пришлёт лобби: номер игрока
+        /// назначает сервер, при переподключении он прежний).
+        /// </summary>
+        public static int LocalPlayerId
+        {
+            get
+            {
+                if (Instance == null || Instance.manager == null)
+                    return 0;
+                if (Instance.manager.IsServer)
+                    return HostPlayerId;
+                if (!Instance.manager.IsConnectedClient)
+                    return 0;
+                ulong me = Instance.manager.LocalClientId;
+                foreach (NetProtocol.LobbyEntry e in lobby)
+                    if (e.ClientId == me) return e.PlayerId;
+                return 0;
+            }
+        }
+
+        /// <summary>Постоянный ключ этого компьютера для переподключения (можно задать аргументом -netkey).</summary>
+        public static string LocalReconnectKey
+        {
+            get
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                for (int i = 0; i + 1 < args.Length; i++)
+                    if (args[i] == "-netkey" && !string.IsNullOrWhiteSpace(args[i + 1]))
+                        return args[i + 1].Trim();
+                const string prefsKey = "ls.net_key";
+                string key = PlayerPrefs.GetString(prefsKey, string.Empty);
+                if (string.IsNullOrEmpty(key))
+                {
+                    key = Guid.NewGuid().ToString("N");
+                    PlayerPrefs.SetString(prefsKey, key);
+                    PlayerPrefs.Save();
+                }
+                return key;
+            }
+        }
 
         /// <summary>Команда игрока за этим компьютером по данным лобби (Neutral — ещё неизвестна).</summary>
         public static TeamSide LocalTeam
@@ -113,10 +197,26 @@ namespace LastStand.Net
         public NetworkManager Manager => manager;
         public ulong LocalClientId => manager != null ? manager.LocalClientId : 0;
 
-        /// <summary>Номер игрока в матче по номеру подключения (хост — 1, клиенты — 2, 3…).</summary>
-        public static int PlayerIdOf(ulong clientId) => (int)clientId + HostPlayerId;
-        /// <summary>Номер подключения по номеру игрока.</summary>
-        public static ulong ClientIdOf(int playerId) => (ulong)(playerId - HostPlayerId);
+        /// <summary>Сервер: номер игрока по номеру подключения (хост — 1, клиенты — 2, 3…; 0 — неизвестен).</summary>
+        public static int PlayerIdOf(ulong clientId)
+        {
+            if (clientId == NetworkManager.ServerClientId)
+                return HostPlayerId;
+            if (Instance != null && Instance.clients.TryGetValue(clientId, out ClientInfo info))
+                return info.PlayerId;
+            return 0;
+        }
+
+        /// <summary>Сервер: номер подключения игрока. false — игрок сейчас не подключён.</summary>
+        public static bool TryGetClientId(int playerId, out ulong clientId)
+        {
+            clientId = 0;
+            if (Instance == null)
+                return false;
+            foreach (ClientInfo c in Instance.clients.Values)
+                if (c.PlayerId == playerId) { clientId = c.ClientId; return true; }
+            return false;
+        }
 
         // ---------- События ----------
 
@@ -171,16 +271,29 @@ namespace LastStand.Net
             LobbyChanged = null;
             lobby.Clear();
             phase = NetProtocol.LobbyPhase.Lobby;
+            fillWithBots = false;
         }
 
         // ================= Запуск =================
 
+        /// <summary>Код комнаты Relay (у хоста и у вошедшего по коду); null — игра по IP.</summary>
+        public static string JoinCode { get; private set; }
+
         /// <summary>Создать игру: этот компьютер — сервер и игрок. Слушает порт на всех сетевых адресах.</summary>
-        public static bool StartHost(ushort port, out string error)
+        public static bool StartHost(ushort port, out string error) => StartHostCore(port, null, out error);
+
+        /// <summary>Создать игру через Unity Relay: друзья входят по коду комнаты, порт открывать не нужно.</summary>
+        public static bool StartHost(in NetRelay.Result relay, out string error) =>
+            StartHostCore(MatchSetup.DefaultPort, relay, out error);
+
+        private static bool StartHostCore(ushort port, NetRelay.Result? relay, out string error)
         {
             Shutdown();
             NetworkSession session = Create();
-            session.transport.SetConnectionData("127.0.0.1", port, "0.0.0.0");
+            if (relay.HasValue)
+                session.transport.SetRelayServerData(relay.Value.Data);
+            else
+                session.transport.SetConnectionData("127.0.0.1", port, ListenAddress());
             session.manager.NetworkConfig.ConnectionData = Array.Empty<byte>();
             if (!session.manager.StartHost())
             {
@@ -192,17 +305,21 @@ namespace LastStand.Net
             session.clients[NetworkManager.ServerClientId] = new ClientInfo
             {
                 ClientId = NetworkManager.ServerClientId,
+                PlayerId = HostPlayerId,
                 HeroName = string.Empty,
                 PlayerName = "Host",
                 Team = TeamSide.Dawn,
                 Ready = true
             };
             phase = NetProtocol.LobbyPhase.Lobby;
+            fillWithBots = PlayerPrefs.GetInt(FillWithBotsKey, 1) != 0;
+            botDifficulty = MatchSetup.BotDifficulty;
+            JoinCode = relay.HasValue ? relay.Value.JoinCode : null;
             session.BroadcastLobby();
             GamePause.FreezesTime = false;
             MatchSetup.Mode = MatchMode.Host;
             error = null;
-            Debug.Log($"[Net] Хост запущен, порт {port}.");
+            Debug.Log(relay.HasValue ? $"[Net] Хост запущен через Relay, код комнаты {JoinCode}." : $"[Net] Хост запущен, порт {port}.");
             return true;
         }
 
@@ -218,26 +335,52 @@ namespace LastStand.Net
                 error = "Invalid IP address";
                 return false;
             }
+            return StartClientCore(t => t.SetConnectionData(ip, port), $"{ip}:{port}", null, heroName, playerName, out error);
+        }
 
+        /// <summary>Войти в комнату Relay (данные — из NetRelay.JoinAsync).</summary>
+        public static bool StartClient(in NetRelay.Result relay, string heroName, string playerName, out string error)
+        {
+            Shutdown();
+            RelayServerData data = relay.Data;
+            return StartClientCore(t => t.SetRelayServerData(data), $"room {relay.JoinCode}", relay.JoinCode,
+                heroName, playerName, out error);
+        }
+
+        private static bool StartClientCore(Action<UnityTransport> configure, string target, string joinCode,
+            string heroName, string playerName, out string error)
+        {
             NetworkSession session = Create();
-            session.transport.SetConnectionData(ip, port);
+            configure(session.transport);
             session.manager.NetworkConfig.ConnectionData = NetProtocol.WriteJoinRequest(new NetProtocol.JoinRequest
             {
-                Version = NetProtocol.Version, HeroName = heroName, PlayerName = playerName
+                Version = NetProtocol.Version, HeroName = heroName, PlayerName = playerName,
+                ReconnectKey = LocalReconnectKey
             });
             if (!session.manager.StartClient())
             {
-                error = $"Can't connect to {ip}:{port}";
+                error = $"Can't connect to {target}";
                 session.Close();
                 return false;
             }
             session.RegisterMessages();
+            JoinCode = joinCode;
             GamePause.FreezesTime = false;
             MatchSetup.Mode = MatchMode.Client;
             LastDisconnectReason = null;
             error = null;
-            Debug.Log($"[Net] Подключение к {ip}:{port}…");
+            Debug.Log($"[Net] Подключение к {target}…");
             return true;
+        }
+
+        /// <summary>Где хост слушает: все адреса компьютера, или -netlisten адрес (например 127.0.0.1 — только этот компьютер).</summary>
+        private static string ListenAddress()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "-netlisten" && IPAddress.TryParse(args[i + 1], out _))
+                    return args[i + 1];
+            return "0.0.0.0";
         }
 
         /// <summary>Закрыть сессию (выход в меню, ошибка). Можно вызывать, когда сессии нет.</summary>
@@ -324,15 +467,31 @@ namespace LastStand.Net
             messagesRegistered = false;
             clients.Clear();
             readyClients.Clear();
+            departed.Clear();
+            JoinCode = null;
             lobby.Clear();
             phase = NetProtocol.LobbyPhase.Lobby;
+            fillWithBots = false;
             PlayerCommands.Channel = null; // снова локальный канал
             GamePause.FreezesTime = true;
             MatchSetup.Mode = MatchMode.Offline;
             if (Instance == this)
                 Instance = null;
-            Destroy(gameObject);
+            closedAt = Time.unscaledTime;
             Debug.Log("[Net] Сессия закрыта.");
+        }
+
+        private float closedAt;
+
+        /// <summary>
+        /// Закрытая сессия удаляется, когда Netcode закончил выключение. Если удалить объект сразу после
+        /// Shutdown(), NetworkManager при уничтожении выключается ещё раз и обращается к уже удалённому
+        /// транспорту — игра у клиента падала при выходе из матча.
+        /// </summary>
+        private void Update()
+        {
+            if (shuttingDown && (manager == null || !manager.ShutdownInProgress || Time.unscaledTime - closedAt > 3f))
+                Destroy(gameObject);
         }
 
         private void OnEnable() => SceneManager.activeSceneChanged += OnActiveSceneChanged;
@@ -369,9 +528,39 @@ namespace LastStand.Net
                 Refuse(response, $"Game version mismatch (host {NetProtocol.Version}, you {join.Version})");
                 return;
             }
-            // Хост тоже в clients (номер подключения 0).
+            string key = string.IsNullOrWhiteSpace(join.ReconnectKey) ? null : join.ReconnectKey.Trim();
+            if (key != null && key.Length > 64) key = key.Substring(0, 64);
+
+            // Игра вылетела, а сервер ещё не заметил обрыв: старое подключение с этим ключом закрываем.
+            if (key != null && phase == NetProtocol.LobbyPhase.Started)
+            {
+                ulong stale = ulong.MaxValue;
+                foreach (ClientInfo c in clients.Values)
+                    if (c.ReconnectKey == key && readyClients.Contains(c.ClientId)) { stale = c.ClientId; break; }
+                if (stale != ulong.MaxValue)
+                {
+                    Debug.Log($"[Net] Клиент {stale} переподключается — старое подключение закрыто.");
+                    ForgetClient(stale);
+                    manager.DisconnectClient(stale, "You connected again from another game");
+                }
+            }
+
+            // Вернулся игрок, вышедший из идущего матча: тот же номер, команда и герой.
+            if (key != null && phase == NetProtocol.LobbyPhase.Started && departed.TryGetValue(key, out ClientInfo back))
+            {
+                departed.Remove(key);
+                back.ClientId = request.ClientNetworkId;
+                back.Ready = true;
+                back.Locked = true;
+                clients[request.ClientNetworkId] = back;
+                response.Approved = true;
+                Debug.Log($"[Net] Игрок {back.PlayerId} ({back.PlayerName}) переподключился (клиент {request.ClientNetworkId}).");
+                return;
+            }
+
+            // Хост тоже в clients (номер подключения 0). Места вышедших из матча держатся за ними.
             TeamSide team = PickLobbyTeam();
-            if (clients.Count >= MaxPlayers || team == TeamSide.Neutral)
+            if (clients.Count + departed.Count >= MaxPlayers || team == TeamSide.Neutral)
             {
                 Refuse(response, "The game is full");
                 return;
@@ -382,11 +571,18 @@ namespace LastStand.Net
                 return;
             }
 
-            string name = string.IsNullOrWhiteSpace(join.PlayerName) ? $"Player {PlayerIdOf(request.ClientNetworkId)}" : join.PlayerName.Trim();
+            // Ключ занят подключённым игроком (две копии игры на одном компьютере) — без переподключения.
+            if (key != null)
+                foreach (ClientInfo c in clients.Values)
+                    if (c.ReconnectKey == key) { key = null; break; }
+
+            int playerId = nextPlayerId++;
+            string name = string.IsNullOrWhiteSpace(join.PlayerName) ? $"Player {playerId}" : join.PlayerName.Trim();
             if (name.Length > 24) name = name.Substring(0, 24);
             clients[request.ClientNetworkId] = new ClientInfo
             {
-                ClientId = request.ClientNetworkId, HeroName = string.Empty, PlayerName = name, Team = team
+                ClientId = request.ClientNetworkId, PlayerId = playerId, ReconnectKey = key,
+                HeroName = string.Empty, PlayerName = name, Team = team
             };
             response.Approved = true;
             Debug.Log($"[Net] Принят клиент {request.ClientNetworkId}: {name}, команда {team}.");
@@ -425,15 +621,8 @@ namespace LastStand.Net
                 return;
             if (manager.IsServer)
             {
-                if (clientId == NetworkManager.ServerClientId)
-                    return;
-                clients.Remove(clientId);
-                readyClients.Remove(clientId);
-                Debug.Log($"[Net] Клиент {clientId} отключился.");
-                ClientLeft?.Invoke(clientId);
-                // Ушёл тот, кого ждали на выборе героев, — возможно, все остальные уже выбрали.
-                if (!TryFinishPicking())
-                    BroadcastLobby();
+                if (clientId != NetworkManager.ServerClientId)
+                    ForgetClient(clientId);
                 return;
             }
 
@@ -443,6 +632,24 @@ namespace LastStand.Net
             Action<string> handler = Disconnected;
             Close();
             handler?.Invoke(LastDisconnectReason);
+        }
+
+        /// <summary>Сервер: клиент ушёл. Повторный вызов для того же клиента ничего не делает.</summary>
+        private void ForgetClient(ulong clientId)
+        {
+            if (!clients.TryGetValue(clientId, out ClientInfo left))
+                return;
+            // ClientLeft — пока клиент ещё в списке (по нему находится номер игрока).
+            bool wasInMatch = readyClients.Contains(clientId);
+            Debug.Log($"[Net] Клиент {clientId} отключился.");
+            ClientLeft?.Invoke(clientId);
+            if (wasInMatch && phase == NetProtocol.LobbyPhase.Started && !string.IsNullOrEmpty(left.ReconnectKey))
+                departed[left.ReconnectKey] = left; // герой ждёт на карте
+            clients.Remove(clientId);
+            readyClients.Remove(clientId);
+            // Ушёл тот, кого ждали на выборе героев, — возможно, все остальные уже выбрали.
+            if (!TryFinishPicking())
+                BroadcastLobby();
         }
 
         /// <summary>Служебный текст Netcode («[Disconnect Event]…») — в понятную причину.</summary>
@@ -611,6 +818,9 @@ namespace LastStand.Net
             int n = 0;
             foreach (ClientInfo c in clients.Values)
                 if (c.Team == team) n++;
+            // Места вышедших из матча держатся за ними.
+            foreach (ClientInfo c in departed.Values)
+                if (c.Team == team) n++;
             return n;
         }
 
@@ -623,7 +833,7 @@ namespace LastStand.Net
             foreach (ClientInfo c in clients.Values)
                 lobby.Add(new NetProtocol.LobbyEntry
                 {
-                    PlayerId = PlayerIdOf(c.ClientId), Team = c.Team, Name = c.PlayerName, HeroName = c.HeroName,
+                    PlayerId = c.PlayerId, ClientId = c.ClientId, Team = c.Team, Name = c.PlayerName, HeroName = c.HeroName,
                     Ready = c.Ready || c.ClientId == NetworkManager.ServerClientId, Locked = c.Locked
                 });
             lobby.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));
@@ -635,7 +845,7 @@ namespace LastStand.Net
             if (targets.Count > 0)
             {
                 using FastBufferWriter writer = NetProtocol.NewWriter(256, 4096);
-                NetProtocol.WriteLobby(writer, phase, lobby);
+                NetProtocol.WriteLobby(writer, phase, fillWithBots, (byte)botDifficulty, lobby);
                 SendToClients(targets, NetProtocol.Lobby, writer, NetworkDelivery.ReliableFragmentedSequenced);
             }
             LobbyChanged?.Invoke();
@@ -647,8 +857,10 @@ namespace LastStand.Net
                 return;
             try
             {
-                NetProtocol.ReadLobby(reader, out NetProtocol.LobbyPhase received, lobby);
+                NetProtocol.ReadLobby(reader, out NetProtocol.LobbyPhase received, out bool bots, out byte difficulty, lobby);
                 phase = received;
+                fillWithBots = bots;
+                botDifficulty = (LastStand.Bots.BotDifficulty)Mathf.Clamp(difficulty, 0, 2);
             }
             catch (Exception e)
             {

@@ -18,7 +18,9 @@ namespace LastStand.Match
         BuyItem = 7,
         SellItem = 8,
         UseItem = 9,
-        Teleport = 10
+        Teleport = 10,
+        /// <summary>Клавиша для тестирования (Slot — какая). Сервер исполняет только в редакторе и отладочных сборках.</summary>
+        Cheat = 11
     }
 
     /// <summary>
@@ -123,6 +125,9 @@ namespace LastStand.Match
 
         public static void Teleport(Vector3 point, bool toFountain) =>
             Send(new PlayerCommand { Type = PlayerCommandType.Teleport, Point = point, Flag = toFountain });
+
+        /// <summary>Клавиша для тестирования (DevCheats): исполняет тот, кто ведёт матч.</summary>
+        public static void Cheat(int code) => Send(new PlayerCommand { Type = PlayerCommandType.Cheat, Slot = code });
     }
 
     /// <summary>
@@ -223,6 +228,9 @@ namespace LastStand.Match
                     if (teleport == null || !IsFinite(c.Point)) return false;
                     return teleport.TryBegin(c.Point, c.Flag, out string error) || Reject(player, error);
                 }
+
+                case PlayerCommandType.Cheat:
+                    return LastStand.Controls.DevCheats.Apply(c.Slot, player);
             }
             return false;
         }

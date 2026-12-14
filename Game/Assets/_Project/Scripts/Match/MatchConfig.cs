@@ -76,6 +76,8 @@ namespace LastStand.Match
         public GameObject unitDeathVfx;
         [Tooltip("Монеты, вылетающие из убитого юнита к герою игрока, который его добил.")]
         public GameObject goldDropVfx;
+        [Tooltip("Все эффекты (Prefabs/VFX) по порядку: по номеру в этом списке сервер сообщает клиентам, какой эффект висит на юните.")]
+        public GameObject[] vfxCatalog = new GameObject[0];
 
         [Header("Звук")]
         public AudioLibrary audio;

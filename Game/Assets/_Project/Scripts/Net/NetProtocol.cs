@@ -18,7 +18,7 @@ namespace LastStand.Net
     public static class NetProtocol
     {
         /// <summary>Версия протокола: клиент с другой версией не будет принят.</summary>
-        public const int Version = 4;
+        public const int Version = 7;
 
         /// <summary>Клиент загрузил карту и готов получать мир (клиент → сервер).</summary>
         public const string Ready = "LS.Ready";
@@ -47,6 +47,8 @@ namespace LastStand.Net
             public int Version;
             public string HeroName;
             public string PlayerName;
+            /// <summary>Постоянный ключ игрока: по нему вернувшийся после обрыва получает своего героя.</summary>
+            public string ReconnectKey;
         }
 
         public static byte[] WriteJoinRequest(in JoinRequest r)
@@ -57,6 +59,7 @@ namespace LastStand.Net
                 w.Write(r.Version);
                 w.Write(r.HeroName ?? string.Empty);
                 w.Write(r.PlayerName ?? string.Empty);
+                w.Write(r.ReconnectKey ?? string.Empty);
             }
             return ms.ToArray();
         }
@@ -73,6 +76,7 @@ namespace LastStand.Net
                 r.Version = br.ReadInt32();
                 r.HeroName = br.ReadString();
                 r.PlayerName = br.ReadString();
+                r.ReconnectKey = ms.Position < ms.Length ? br.ReadString() : string.Empty;
                 return true;
             }
             catch (Exception)
@@ -243,7 +247,15 @@ namespace LastStand.Net
             TeleportEnd = 10,
             WeatherState = 11,
             WeatherWarning = 12,
-            Lightning = 13
+            Lightning = 13,
+            /// <summary>На юнит наложен эффект (или обновлена длительность).</summary>
+            StatusApplied = 14,
+            /// <summary>Эффект снят раньше срока.</summary>
+            StatusRemoved = 15,
+            /// <summary>Золото за добивание — только тому, кто добил: «+N» и монеты.</summary>
+            GoldAward = 16,
+            /// <summary>Способность лесного крипа: замах, удар, взрыв при смерти.</summary>
+            NeutralAbility = 17
         }
 
         /// <summary>Вид юнита, который клиент должен создать сам (UnitSpawn).</summary>
@@ -260,6 +272,10 @@ namespace LastStand.Net
         /// CastBegan: Unit, A (слот). Cast: Unit, A (слот), B (уровень), Other (цель), Point.
         /// TeleportBegin: Unit, Point, F (длительность). TeleportEnd: Unit, Flag (долетел).
         /// WeatherState: A (сейчас), B (следующая), F (время смены). WeatherWarning: B, F. Lightning: Point, F (задержка).
+        /// StatusApplied: Unit, Other (хэш id эффекта), A (номер эффекта в MatchConfig.vfxCatalog, 0 — без него),
+        /// B (UnitStates), Flag (дебафф), F (длительность), Point.x (высота эффекта), Point.y (скорость, %).
+        /// StatusRemoved: Unit, Other. GoldAward: Unit (герой), Point (где добит), F (сколько), Flag (true — монеты к герою, false — «+N»).
+        /// NeutralAbility: Unit, A (номер способности), B (NeutralAbilities.VisualStage), Other (цель), Point.
         /// </summary>
         public struct GameEvent
         {
@@ -337,6 +353,32 @@ namespace LastStand.Net
                     w.WriteValueSafe(e.Point);
                     w.WriteValueSafe(e.F);
                     break;
+                case EventType.StatusApplied:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Other);
+                    w.WriteValueSafe(e.A);
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.Flag);
+                    w.WriteValueSafe(e.F);
+                    w.WriteValueSafe(new Vector2(e.Point.x, e.Point.y));
+                    break;
+                case EventType.StatusRemoved:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Other);
+                    break;
+                case EventType.GoldAward:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Point);
+                    w.WriteValueSafe(e.F);
+                    w.WriteValueSafe(e.Flag);
+                    break;
+                case EventType.NeutralAbility:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.A);
+                    w.WriteValueSafe(e.B);
+                    w.WriteValueSafe(e.Other);
+                    w.WriteValueSafe(e.Point);
+                    break;
             }
         }
 
@@ -403,6 +445,35 @@ namespace LastStand.Net
                 case EventType.Lightning:
                     r.ReadValueSafe(out e.Point);
                     r.ReadValueSafe(out e.F);
+                    break;
+                case EventType.StatusApplied:
+                {
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Other);
+                    r.ReadValueSafe(out e.A);
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.Flag);
+                    r.ReadValueSafe(out e.F);
+                    r.ReadValueSafe(out Vector2 extra);
+                    e.Point = new Vector3(extra.x, extra.y, 0f);
+                    break;
+                }
+                case EventType.StatusRemoved:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Other);
+                    break;
+                case EventType.GoldAward:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Point);
+                    r.ReadValueSafe(out e.F);
+                    r.ReadValueSafe(out e.Flag);
+                    break;
+                case EventType.NeutralAbility:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.A);
+                    r.ReadValueSafe(out e.B);
+                    r.ReadValueSafe(out e.Other);
+                    r.ReadValueSafe(out e.Point);
                     break;
                 default:
                     throw new InvalidDataException($"Unknown event type {type}");
@@ -499,6 +570,8 @@ namespace LastStand.Net
         public struct LobbyEntry
         {
             public int PlayerId;
+            /// <summary>Номер подключения: по нему клиент находит себя (после переподключения номер игрока прежний, а подключения — новый).</summary>
+            public ulong ClientId;
             public TeamSide Team;
             public string Name;
             /// <summary>Выбранный герой (пусто — ещё не выбран).</summary>
@@ -516,15 +589,21 @@ namespace LastStand.Net
             LockHero = 3
         }
 
-        public static void WriteLobby(FastBufferWriter w, LobbyPhase phase, System.Collections.Generic.List<LobbyEntry> entries)
+        /// <param name="fillWithBots">Хост включил ботов на пустые места.</param>
+        /// <param name="botDifficulty">Сложность ботов (LastStand.Bots.BotDifficulty).</param>
+        public static void WriteLobby(FastBufferWriter w, LobbyPhase phase, bool fillWithBots, byte botDifficulty,
+            System.Collections.Generic.List<LobbyEntry> entries)
         {
             w.WriteValueSafe((byte)phase);
+            w.WriteValueSafe(fillWithBots);
+            w.WriteValueSafe(botDifficulty);
             int count = Mathf.Min(entries.Count, byte.MaxValue);
             w.WriteValueSafe((byte)count);
             for (int i = 0; i < count; i++)
             {
                 LobbyEntry e = entries[i];
                 w.WriteValueSafe(e.PlayerId);
+                w.WriteValueSafe(e.ClientId);
                 w.WriteValueSafe((byte)e.Team);
                 w.WriteValueSafe(e.Name ?? string.Empty);
                 w.WriteValueSafe(e.HeroName ?? string.Empty);
@@ -533,16 +612,20 @@ namespace LastStand.Net
             }
         }
 
-        public static void ReadLobby(FastBufferReader r, out LobbyPhase phase, System.Collections.Generic.List<LobbyEntry> entries)
+        public static void ReadLobby(FastBufferReader r, out LobbyPhase phase, out bool fillWithBots, out byte botDifficulty,
+            System.Collections.Generic.List<LobbyEntry> entries)
         {
             entries.Clear();
             r.ReadValueSafe(out byte phaseByte);
             phase = (LobbyPhase)phaseByte;
+            r.ReadValueSafe(out fillWithBots);
+            r.ReadValueSafe(out botDifficulty);
             r.ReadValueSafe(out byte count);
             for (int i = 0; i < count; i++)
             {
                 var e = new LobbyEntry();
                 r.ReadValueSafe(out e.PlayerId);
+                r.ReadValueSafe(out e.ClientId);
                 r.ReadValueSafe(out byte team);
                 e.Team = (TeamSide)team;
                 r.ReadValueSafe(out e.Name);

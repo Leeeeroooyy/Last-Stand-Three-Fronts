@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Threading.Tasks;
 using LastStand.Audio;
+using LastStand.Bots;
 using LastStand.Core;
 using LastStand.Map;
 using LastStand.Match;
@@ -14,8 +16,9 @@ namespace LastStand.UI
 {
     /// <summary>
     /// Стартовое меню: «Играть» → выбор героя → загрузка карты с затемнением; настройки; авторы; выход.
-    /// Сетевая игра: «Host game» сразу создаёт игру и открывает лобби 3×3; «Join by IP» открывает окно ввода
-    /// адреса, после подключения — то же лобби. В лобби игроки выбирают команду и жмут «Готов», хост начинает
+    /// Сетевая игра: «Host game» создаёт комнату Unity Relay (код комнаты, без проброса портов), а если сервисы
+    /// Unity недоступны (нет интернета, исчерпан бесплатный лимит) — игру по IP; затем открывает лобби 3×3.
+    /// «Join game» — окно ввода кода комнаты или IP хоста, после подключения — то же лобби. В лобби игроки выбирают команду и жмут «Готов», хост начинает
     /// игру → все выбирают героев → когда выбрали все, грузится карта.
     /// Кнопки сети, окно адреса и лобби создаются в коде по образцу кнопок меню (префаб не меняется).
     /// Esc возвращает на главную колонку, Enter — дальше (к выбору героя / в бой).
@@ -54,9 +57,18 @@ namespace LastStand.UI
         private bool inLobby;
         private bool pickPrompted;
         private CanvasGroup joinGroup;
+        // Режим одиночной игры на экране выбора героя: 3×3 с ботами или тренировка одним героем.
+        private Button soloMode;
+        private Button soloDifficulty;
+
+        // Затемнение левой части экрана с золотой кромкой — подложка под кнопки главного экрана.
+        // На полноэкранных окнах (выбор героя, лобби, настройки) оно резало бы окно пополам, поэтому живёт вместе с главным экраном.
+        private Graphic[] sideDecor;
+        private float[] sideDecorAlpha;
 
         private void Awake()
         {
+            CollectSideDecor();
             Time.timeScale = 1f;
             GamePause.Set(false);
             foreach (CanvasGroup g in new[] { heroSelect.Group, settingsView.Group, creditsGroup })
@@ -71,6 +83,7 @@ namespace LastStand.UI
             MatchSetup.Roster = heroSelect.Roster;
             BuildNetworkControls();
             BuildLobby();
+            BuildSoloModeToggle();
             play.onClick.AddListener(OpenSolo);
             settings.onClick.AddListener(() => Open(settingsView.Group));
             credits.onClick.AddListener(() => Open(creditsGroup));
@@ -95,6 +108,35 @@ namespace LastStand.UI
             NetworkSession.Connected -= OnNetConnected;
             NetworkSession.Disconnected -= OnNetDisconnected;
             NetworkSession.LobbyChanged -= OnLobbyChanged;
+        }
+
+        private void CollectSideDecor()
+        {
+            var found = new System.Collections.Generic.List<Graphic>();
+            foreach (string name in new[] { "Shade", "Edge" })
+            {
+                Transform child = transform.Find(name);
+                Graphic g = child != null ? child.GetComponent<Graphic>() : null;
+                if (g != null) found.Add(g);
+            }
+            sideDecor = found.ToArray();
+            sideDecorAlpha = new float[sideDecor.Length];
+            for (int i = 0; i < sideDecor.Length; i++)
+                sideDecorAlpha[i] = sideDecor[i].color.a;
+        }
+
+        /// <summary>Подложка главного экрана появляется и исчезает вместе с ним.</summary>
+        private void LateUpdate()
+        {
+            float visibility = mainGroup.gameObject.activeInHierarchy ? mainGroup.alpha : 0f;
+            for (int i = 0; i < sideDecor.Length; i++)
+            {
+                Graphic g = sideDecor[i];
+                Color c = g.color;
+                c.a = sideDecorAlpha[i] * visibility;
+                g.color = c;
+                g.enabled = visibility > 0.001f;
+            }
         }
 
         private void Update()
@@ -136,6 +178,11 @@ namespace LastStand.UI
             if (loading || target == current)
                 return;
             Click();
+            if (target == heroSelect.Group && soloMode != null)
+            {
+                soloMode.gameObject.SetActive(!inLobby);
+                RefreshSoloMode();
+            }
             // Быстрый повторный переход (двойной клик, Esc сразу после Enter): прерываем прошлую анимацию,
             // иначе её завершение выключит панель, которая уже снова стала текущей.
             if (switching != null)
@@ -216,21 +263,45 @@ namespace LastStand.UI
             Open(heroSelect.Group);
         }
 
-        /// <summary>«Host game»: игра создаётся сразу, хост попадает в лобби.</summary>
+        /// <summary>«Host game»: комната Relay (или игра по IP, если Relay недоступен), хост попадает в лобби.</summary>
         private void OpenHost()
         {
             if (loading) return;
             Click();
+            StartCoroutine(HostRoutine());
+        }
+
+        private IEnumerator HostRoutine()
+        {
+            loading = true;
+            if (current != null) current.interactable = false;
+            NetRelay.Result relay = default;
+            if (!NetRelay.Disabled)
+            {
+                ShowStatus("CREATING ONLINE ROOM...");
+                Task<NetRelay.Result> task = NetRelay.CreateAsync(NetworkSession.MaxPlayers - 1);
+                while (!task.IsCompleted) yield return null;
+                relay = task.Result; // CreateAsync не бросает исключений: ошибка — в Error
+            }
+            loading = false;
+            if (current != null) current.interactable = true;
+
             HookSession();
-            if (!NetworkSession.StartHost(MatchSetup.DefaultPort, out string hostError))
+            string hostError = null;
+            // Relay не получился — та же игра по IP (лобби покажет адрес и что онлайн-комнаты недоступны).
+            bool started = relay.Ok && NetworkSession.StartHost(relay, out hostError);
+            if (!started)
+                started = NetworkSession.StartHost(MatchSetup.DefaultPort, out hostError);
+            if (!started)
             {
                 ShowStatus(hostError.ToUpperInvariant());
-                return;
+                yield break;
             }
+            ShowStatus(string.Empty);
             EnterLobby();
         }
 
-        /// <summary>«Join by IP»: окно ввода адреса хоста.</summary>
+        /// <summary>«Join game»: окно ввода кода комнаты или адреса хоста.</summary>
         private void OpenJoin()
         {
             if (loading) return;
@@ -243,16 +314,22 @@ namespace LastStand.UI
         {
             if (loading || connecting) return;
             string address = addressField != null ? addressField.text : MatchSetup.JoinAddress;
-            if (!NetworkSession.TryParseAddress(address, out _, out _))
+            bool byCode = NetRelay.IsJoinCode(address);
+            if (!byCode && !NetworkSession.TryParseAddress(address, out _, out _))
             {
                 Click();
-                ShowStatus("ENTER THE HOST'S IP ADDRESS, E.G. 192.168.1.20");
+                ShowStatus("ENTER THE ROOM CODE OR THE HOST'S IP, E.G. K7P2QX OR 192.168.1.20");
                 if (addressField != null) addressField.ActivateInputField();
                 return;
             }
             Click();
             MatchSetup.JoinAddress = address.Trim();
             HookSession();
+            if (byCode)
+            {
+                StartCoroutine(JoinByCode(MatchSetup.JoinAddress.ToUpperInvariant()));
+                return;
+            }
             if (!NetworkSession.StartClient(MatchSetup.JoinAddress, string.Empty, string.Empty, out string joinError))
             {
                 ShowStatus(joinError.ToUpperInvariant());
@@ -263,6 +340,28 @@ namespace LastStand.UI
             connectDeadline = Time.unscaledTime + ConnectTimeout;
             current.interactable = false;
             ShowStatus($"CONNECTING TO {MatchSetup.JoinAddress}...  (ESC — CANCEL)");
+        }
+
+        /// <summary>Вход по коду комнаты: найти комнату Relay, затем подключиться как обычно.</summary>
+        private IEnumerator JoinByCode(string code)
+        {
+            loading = true;
+            current.interactable = false;
+            ShowStatus($"LOOKING FOR ROOM {code}...");
+            Task<NetRelay.Result> task = NetRelay.JoinAsync(code);
+            while (!task.IsCompleted) yield return null;
+            NetRelay.Result relay = task.Result;
+            if (!relay.Ok || !NetworkSession.StartClient(relay, string.Empty, string.Empty, out string joinError))
+            {
+                loading = false;
+                current.interactable = true;
+                string reason = relay.Ok ? "CAN'T CONNECT" : relay.Error.ToUpperInvariant();
+                ShowStatus($"CAN'T JOIN ROOM {code}: {reason}. YOU CAN ALSO JOIN BY THE HOST'S IP");
+                yield break;
+            }
+            connecting = true;
+            connectDeadline = Time.unscaledTime + ConnectTimeout;
+            ShowStatus($"CONNECTING TO ROOM {code}...  (ESC — CANCEL)");
         }
 
         private void HookSession()
@@ -351,6 +450,16 @@ namespace LastStand.UI
             lobby.ChangeHeroButton.onClick.AddListener(() => Open(heroSelect.Group));
             lobby.StartButton.onClick.AddListener(ReadyOrStart);
             lobby.LeaveButton.onClick.AddListener(LeaveLobby);
+            lobby.BotsButton.onClick.AddListener(() =>
+            {
+                Click();
+                NetworkSession.SetFillWithBots(!NetworkSession.FillWithBots);
+            });
+            lobby.DifficultyButton.onClick.AddListener(() =>
+            {
+                Click();
+                NetworkSession.SetBotDifficulty(BotTuning.Next(NetworkSession.BotDifficulty));
+            });
         }
 
         private void EnterLobby()
@@ -406,22 +515,59 @@ namespace LastStand.UI
         }
 
         /// <summary>
-        /// Кнопки «Host game», «Join by IP» и поле адреса под главной колонкой. Делаются копией кнопки
+        /// Кнопки «Host game», «Join game» и поле адреса под главной колонкой. Делаются копией кнопки
         /// «Settings», поэтому выглядят как остальное меню и не требуют пересборки префаба.
         /// </summary>
+        /// <summary>Кнопка режима одиночной игры над «Back» и «Lock in» (в сетевом лобби скрыта).</summary>
+        private void BuildSoloModeToggle()
+        {
+            Button back = heroSelect.BackButton;
+            if (back == null || soloMode != null)
+                return;
+            soloMode = CloneButton(back, "SoloMode", string.Empty, new Vector2(-140f, -345f), new Vector2(440f, 50f), 19f);
+            soloMode.onClick.AddListener(() =>
+            {
+                Click();
+                MatchSetup.SoloWithBots = !MatchSetup.SoloWithBots;
+                RefreshSoloMode();
+            });
+            soloDifficulty = CloneButton(back, "BotDifficulty", string.Empty, new Vector2(225f, -345f), new Vector2(270f, 50f), 19f);
+            soloDifficulty.onClick.AddListener(() =>
+            {
+                Click();
+                MatchSetup.BotDifficulty = BotTuning.Next(MatchSetup.BotDifficulty);
+                RefreshSoloMode();
+            });
+            RefreshSoloMode();
+        }
+
+        private void RefreshSoloMode()
+        {
+            TMP_Text text = soloMode != null ? soloMode.GetComponentInChildren<TMP_Text>(true) : null;
+            if (text != null)
+                text.SetText(MatchSetup.SoloWithBots ? "MODE: 3 VS 3 WITH BOTS" : "MODE: SOLO PRACTICE");
+            if (soloDifficulty == null)
+                return;
+            // Сложность нужна только в матче с ботами (и не в сетевом лобби — там её выбирает хост).
+            soloDifficulty.gameObject.SetActive(soloMode.gameObject.activeSelf && MatchSetup.SoloWithBots);
+            TMP_Text label = soloDifficulty.GetComponentInChildren<TMP_Text>(true);
+            if (label != null)
+                label.SetText($"BOTS: {BotTuning.Label(MatchSetup.BotDifficulty)}");
+        }
+
         private void BuildNetworkControls()
         {
             if (settings == null || addressField != null)
                 return;
 
             Button host = CloneButton(settings, "HostGame", "HOST GAME", new Vector2(-102f, -335f), new Vector2(196f, 62f), 18f);
-            Button join = CloneButton(settings, "JoinByIp", "JOIN BY IP", new Vector2(102f, -335f), new Vector2(196f, 62f), 18f);
+            Button join = CloneButton(settings, "JoinByIp", "JOIN GAME", new Vector2(102f, -335f), new Vector2(196f, 62f), 18f);
             host.onClick.AddListener(OpenHost);
             join.onClick.AddListener(OpenJoin);
             BuildJoinDialog();
         }
 
-        /// <summary>Окно «Join by IP»: поле адреса хоста, «Connect» и «Back». Как остальные панели — во весь экран.</summary>
+        /// <summary>Окно «Join game»: поле кода комнаты или адреса хоста, «Connect» и «Back». Как остальные панели — во весь экран.</summary>
         private void BuildJoinDialog()
         {
             Transform parent = heroSelect.Group.transform.parent;
@@ -438,9 +584,9 @@ namespace LastStand.UI
             TMP_Text style = settings.GetComponentInChildren<TMP_Text>(true);
             Image frameStyle = settings.GetComponent<Image>();
             LobbyView.MakeImage(rt, "Dialog", Vector2.zero, new Vector2(620f, 320f), new Color(0.04f, 0.05f, 0.08f, 0.92f), frameStyle);
-            LobbyView.MakeText(rt, "Title", style, "JOIN BY IP", new Vector2(0f, 105f), new Vector2(560f, 54f), 36f,
+            LobbyView.MakeText(rt, "Title", style, "JOIN GAME", new Vector2(0f, 105f), new Vector2(560f, 54f), 36f,
                 new Color(0.988f, 0.898f, 0.69f));
-            LobbyView.MakeText(rt, "Hint", style, "ASK THE HOST FOR THE ADDRESS SHOWN IN THEIR LOBBY", new Vector2(0f, 60f),
+            LobbyView.MakeText(rt, "Hint", style, "ENTER THE ROOM CODE (OR IP) SHOWN IN THE HOST'S LOBBY", new Vector2(0f, 60f),
                 new Vector2(580f, 30f), 15f, new Color(0.66f, 0.71f, 0.78f, 0.8f));
             addressField = BuildAddressField(rt, frameStyle, style, new Vector2(0f, 5f), new Vector2(440f, 50f));
             addressField.onSubmit.AddListener(_ => ConnectToHost());
@@ -504,7 +650,7 @@ namespace LastStand.UI
 
             TextMeshProUGUI text = MakeFieldText(areaRt, "Text", textStyle, new Color(1f, 0.95f, 0.85f, 1f));
             TextMeshProUGUI placeholder = MakeFieldText(areaRt, "Placeholder", textStyle, new Color(0.75f, 0.72f, 0.66f, 0.6f));
-            placeholder.SetText("HOST IP, E.G. 192.168.1.20");
+            placeholder.SetText("ROOM CODE OR IP, E.G. K7P2QX");
             placeholder.fontStyle = FontStyles.Italic;
             placeholder.fontSize = 16f;
 

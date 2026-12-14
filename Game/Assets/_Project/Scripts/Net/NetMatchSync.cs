@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using LastStand.Abilities;
+using LastStand.Bots;
 using LastStand.Controls;
 using LastStand.Core;
 using LastStand.Creeps;
@@ -92,7 +93,15 @@ namespace LastStand.Net
                 return;
             if (isServer)
                 ServerLateUpdate();
+            else
+            {
+                ExpireTelegraphs();
+                SampleRoundTrip();
+            }
         }
+
+        /// <summary>Аргумент -nopredict: свой герой как остальные, только по снимкам (для сравнения).</summary>
+        private static bool NoPrediction => Array.IndexOf(Environment.GetCommandLineArgs(), "-nopredict") >= 0;
 
         // =====================================================================
         // Сервер
@@ -158,6 +167,12 @@ namespace LastStand.Net
             WeatherSystem.Changed += OnWeatherChanged;
             WeatherSystem.WarningIssued += OnWeatherWarning;
             WeatherSystem.LightningMarked += OnLightningMarked;
+            Unit.AnyStatusApplied += OnStatusApplied;
+            Unit.AnyStatusRemoved += OnStatusRemoved;
+            HeroProgression.AnyGoldGained += OnGoldGained;
+            GoldDrop.Awarded += OnGoldCoins;
+            NeutralAbilities.AnyVisual += OnNeutralVisual;
+            BuildVfxIndex();
 
             // Клиенты, которые успели загрузиться раньше хоста.
             foreach (ulong clientId in new List<ulong>(NetworkSession.Instance.ReadyClients))
@@ -186,6 +201,11 @@ namespace LastStand.Net
             WeatherSystem.Changed -= OnWeatherChanged;
             WeatherSystem.WarningIssued -= OnWeatherWarning;
             WeatherSystem.LightningMarked -= OnLightningMarked;
+            Unit.AnyStatusApplied -= OnStatusApplied;
+            Unit.AnyStatusRemoved -= OnStatusRemoved;
+            HeroProgression.AnyGoldGained -= OnGoldGained;
+            GoldDrop.Awarded -= OnGoldCoins;
+            NeutralAbilities.AnyVisual -= OnNeutralVisual;
 
             foreach (var pair in errorHooks)
                 if (pair.Key != null) pair.Key.OrderError -= pair.Value;
@@ -355,6 +375,9 @@ namespace LastStand.Net
             {
                 // Команду выбрали в лобби; без лобби (подключение посреди матча) — туда, где меньше людей.
                 TeamSide team = info.Team == TeamSide.Dawn || info.Team == TeamSide.Dusk ? info.Team : PickTeam();
+                // Команда уже полная (ботов ставили на пустые места) — бот уступает место человеку.
+                if (PlayersInTeam(team) >= MatchSetup.TeamSize && MatchBots.RemoveOne(match, team, out MatchPlayer bot) && bot.Hero != null)
+                    Queue(new NetProtocol.GameEvent { Type = NetProtocol.EventType.Despawn, Unit = bot.Hero.Id }, AllTeams);
                 player = match.AddPlayer(new MatchPlayer
                 {
                     Id = playerId, Name = info.PlayerName, Team = team, IsLocal = false
@@ -364,6 +387,12 @@ namespace LastStand.Net
                 Unit hero = bootstrap.SpawnHero(player, def);
                 HookErrors(player, hero);
                 Debug.Log($"[Net] Игрок {player} получил героя {(def != null ? def.heroName : "—")}.");
+            }
+            else
+            {
+                // Пока игрока не было, его героем играл бот.
+                BotBrain.Detach(player.Hero);
+                Debug.Log($"[Net] Игрок {player} вернулся к своему герою.");
             }
 
             // Новому клиенту — все герои (включая его), остальным — только новый.
@@ -404,13 +433,29 @@ namespace LastStand.Net
             MatchPlayer player = match.PlayerById(NetworkSession.PlayerIdOf(clientId));
             if (player == null || player.Hero == null)
                 return;
-            // Герой остаётся на карте и стоит на месте (переподключения пока нет).
+            // Герой остаётся на карте и стоит на месте; игрок может переподключиться и получить его обратно.
             var controller = player.Hero.GetComponent<HeroController>();
             if (controller != null) controller.IssueStop();
-            Debug.Log($"[Net] {player} вышел из игры, его герой остановлен.");
+            // С ботами на пустых местах героя вышедшего ведёт бот, пока игрок не вернётся.
+            if (NetworkSession.FillWithBots)
+            {
+                BotBrain.Attach(player, MatchBots.ClosestLane(player.Hero.Position), NetworkSession.BotDifficulty);
+                Debug.Log($"[Net] {player} вышел из игры, его героем пока играет бот.");
+                return;
+            }
+            Debug.Log($"[Net] {player} вышел из игры, его герой ждёт на месте.");
         }
 
         private void OnCommand(ulong clientId, PlayerCommand command) => PlayerCommandExecutor.Execute(command);
+
+        /// <summary>Сколько участников (людей и ботов) в команде.</summary>
+        private int PlayersInTeam(TeamSide team)
+        {
+            int n = 0;
+            foreach (MatchPlayer p in match.Players)
+                if (p.Team == team) n++;
+            return n;
+        }
 
         /// <summary>Команда с меньшим числом людей; при равенстве — Dusk.</summary>
         private TeamSide PickTeam()
@@ -619,6 +664,116 @@ namespace LastStand.Net
             {
                 Type = NetProtocol.EventType.TeleportBegin, Unit = unit.Id, Point = teleport.Destination, F = teleport.ChannelTime
             });
+        }
+
+        // ---------- Эффекты на юнитах, золото, способности лесных крипов ----------
+
+        private readonly Dictionary<GameObject, int> vfxIndex = new Dictionary<GameObject, int>();
+
+        /// <summary>Номер эффекта = место в MatchConfig.vfxCatalog (+1; 0 — без эффекта). Список одинаковый у всех копий игры.</summary>
+        private void BuildVfxIndex()
+        {
+            vfxIndex.Clear();
+            GameObject[] catalog = match.Config != null ? match.Config.vfxCatalog : null;
+            if (catalog == null)
+                return;
+            for (int i = 0; i < catalog.Length && i < ushort.MaxValue - 1; i++)
+                if (catalog[i] != null && !vfxIndex.ContainsKey(catalog[i]))
+                    vfxIndex[catalog[i]] = i + 1;
+        }
+
+        /// <summary>Хэш id эффекта (FNV-1a): одинаковый на сервере при наложении и снятии.</summary>
+        internal static int StatusHash(string id)
+        {
+            unchecked
+            {
+                uint h = 2166136261;
+                if (id != null)
+                    foreach (char c in id) { h ^= c; h *= 16777619; }
+                return (int)h;
+            }
+        }
+
+        private void OnStatusApplied(Unit unit, ActiveStatus status)
+        {
+            if (unit == null || unit.Id == 0 || status == null || status.Data == null)
+                return;
+            StatusEffectData d = status.Data;
+            int vfx = d.attachedVfx != null && vfxIndex.TryGetValue(d.attachedVfx, out int index) ? index : 0;
+            QueueFor(unit, new NetProtocol.GameEvent
+            {
+                Type = NetProtocol.EventType.StatusApplied, Unit = unit.Id, Other = StatusHash(d.id),
+                Kind = (byte)(vfx >> 8), A = (byte)(vfx & 0xFF), B = (byte)d.states, Flag = d.isDebuff,
+                F = status.Remaining, Point = new Vector3(d.vfxHeight, d.moveSpeedPercent, 0f)
+            });
+        }
+
+        private void OnStatusRemoved(Unit unit, StatusEffectData data)
+        {
+            // Снятие — всем, кто мог видеть наложение (иначе эффект провисит до конца срока).
+            if (unit != null && unit.Id != 0 && data != null && unit.IsAlive)
+                Queue(new NetProtocol.GameEvent
+                {
+                    Type = NetProtocol.EventType.StatusRemoved, Unit = unit.Id, Other = StatusHash(data.id)
+                }, AllTeams);
+        }
+
+        /// <summary>«+N» над убитым: только команде героя (показывает его владелец).</summary>
+        private void OnGoldGained(HeroProgression progression, int amount, Vector3? source)
+        {
+            Unit unit = progression != null ? progression.Unit : null;
+            if (unit == null || !source.HasValue || amount <= 0 || IsHostHero(unit))
+                return;
+            int team = TeamIndex(unit.Team);
+            if (team >= 0)
+                Queue(new NetProtocol.GameEvent
+                {
+                    Type = NetProtocol.EventType.GoldAward, Unit = unit.Id, Point = source.Value, F = amount, Flag = false
+                }, (byte)(1 << team));
+        }
+
+        /// <summary>Монеты к герою за добивание.</summary>
+        private void OnGoldCoins(Unit receiver, Vector3 from, int amount)
+        {
+            if (receiver == null || amount <= 0 || IsHostHero(receiver))
+                return;
+            int team = TeamIndex(receiver.Team);
+            if (team >= 0)
+                Queue(new NetProtocol.GameEvent
+                {
+                    Type = NetProtocol.EventType.GoldAward, Unit = receiver.Id, Point = from, F = amount, Flag = true
+                }, (byte)(1 << team));
+        }
+
+        private bool IsHostHero(Unit unit) => match.LocalHero == unit;
+
+        private void OnNeutralVisual(Unit unit, int ability, NeutralAbilities.VisualStage stage, Unit target, Vector3 point)
+        {
+            if (unit == null || unit.Id == 0 || ability < 0 || ability > byte.MaxValue)
+                return;
+            var e = new NetProtocol.GameEvent
+            {
+                Type = NetProtocol.EventType.NeutralAbility, Unit = unit.Id, A = (byte)ability, B = (byte)stage,
+                Other = target != null ? target.Id : 0, Point = point
+            };
+            // Взрыв при смерти виден там, где умер крип; остальное — тем, кто видит крипа.
+            if (stage == NeutralAbilities.VisualStage.DeathBurst)
+                Queue(e, AllTeamsSeeing(point));
+            else
+                QueueFor(unit, e);
+        }
+
+        /// <summary>Команды, которым видна точка (по туману сервера).</summary>
+        private static byte AllTeamsSeeing(Vector3 point)
+        {
+            FogOfWar fog = FogOfWar.Instance;
+            if (fog == null)
+                return AllTeams;
+            byte mask = 0;
+            for (int team = 0; team < TeamCount; team++)
+                if (fog.IsVisible(SideOf(team), point))
+                    mask |= (byte)(1 << team);
+            return mask;
         }
 
         private void OnTeleportArrived(HeroTeleport teleport) => QueueTeleportEnd(teleport, true);
@@ -854,9 +1009,11 @@ namespace LastStand.Net
         {
             if (player == null || player.IsLocal || string.IsNullOrEmpty(text) || !NetworkSession.IsServer)
                 return;
+            if (!NetworkSession.TryGetClientId(player.Id, out ulong clientId))
+                return; // игрок вышел из игры
             using FastBufferWriter writer = NetProtocol.NewWriter(64);
             writer.WriteValueSafe(text);
-            NetworkSession.Instance.SendToClient(NetworkSession.ClientIdOf(player.Id), NetProtocol.Error, writer);
+            NetworkSession.Instance.SendToClient(clientId, NetProtocol.Error, writer);
         }
 
         // =====================================================================
@@ -867,6 +1024,13 @@ namespace LastStand.Net
         /// <summary>С какого момента снимки расходятся с событиями о жизни юнита.</summary>
         private readonly Dictionary<int, float> aliveMismatch = new Dictionary<int, float>();
         private Transform replicaRoot;
+        /// <summary>Клиент: способности копий лесных крипов (для визуала по событиям сервера).</summary>
+        private readonly Dictionary<int, NeutralAbility[]> neutralAbilities = new Dictionary<int, NeutralAbility[]>();
+        /// <summary>Клиент: подсветка замаха лесного крипа и когда её убрать, если удар не пришёл (замах сбит).</summary>
+        private readonly Dictionary<int, (GameObject vfx, float until)> telegraphs = new Dictionary<int, (GameObject, float)>();
+        private readonly List<int> telegraphScratch = new List<int>(8);
+        /// <summary>Клиент: эффекты, наложенные сервером (по хэшу id), — данные для копий.</summary>
+        private readonly Dictionary<int, StatusEffectData> remoteStatuses = new Dictionary<int, StatusEffectData>();
 
         // Часы клиента: разница между своим временем и временем сервера (минимальная задержка).
         private float clockOffset;
@@ -874,6 +1038,52 @@ namespace LastStand.Net
 
         /// <summary>Клиент: оценка текущего времени сервера (Time.unscaledTime сервера).</summary>
         public float ServerNow => Time.unscaledTime - clockOffset;
+
+        private float rtt = 0.1f;
+        private float nextRttSample;
+        /// <summary>Клиент: время туда-обратно до сервера, секунды (для предсказания своего героя).</summary>
+        public float RoundTripTime => rtt;
+        /// <summary>Клиент: копия своего героя (ей отдаются приказы для предсказания движения).</summary>
+        private NetUnitReplica localReplica;
+
+        private void SampleRoundTrip()
+        {
+            if (Time.unscaledTime < nextRttSample)
+                return;
+            nextRttSample = Time.unscaledTime + 0.5f;
+            NetworkSession session = NetworkSession.Instance;
+            var transport = session != null && session.Manager != null ? session.Manager.NetworkConfig.NetworkTransport : null;
+            if (transport == null)
+                return;
+            ulong ms = transport.GetCurrentRtt(NetworkManager.ServerClientId);
+            // Оценка транспорта бывает сильно завышена (подтверждения идут с задержкой) — для предсказания
+            // хватает разумных пределов: больше 0.3 с вперёд угадывать всё равно нельзя.
+            if (ms > 0)
+                rtt = Mathf.Lerp(rtt, Mathf.Clamp(ms / 1000f, 0.03f, 0.3f), 0.5f);
+        }
+
+        /// <summary>Свой приказ: «идти» — герой трогается сразу; остальные — ждём сервер.</summary>
+        private void OnCommandSent(PlayerCommand command)
+        {
+            if (localReplica == null)
+                return;
+            switch (command.Type)
+            {
+                case PlayerCommandType.Move:
+                    localReplica.PredictMove(command.Point);
+                    break;
+                case PlayerCommandType.Stop:
+                case PlayerCommandType.Hold:
+                    localReplica.ClearPrediction(true);
+                    break;
+                case PlayerCommandType.Attack:
+                case PlayerCommandType.AttackMove:
+                case PlayerCommandType.Cast:
+                case PlayerCommandType.Teleport:
+                    localReplica.ClearPrediction(false);
+                    break;
+            }
+        }
 
         private void StartClient()
         {
@@ -884,6 +1094,7 @@ namespace LastStand.Net
             NetworkSession.ErrorReceived += OnServerError;
             NetworkSession.Disconnected += OnDisconnected;
             UnitRegistry.Unregistered += OnReplicaUnregistered;
+            PlayerCommands.Sent += OnCommandSent;
             PlayerCommands.Channel = new NetworkCommandChannel();
 
             using FastBufferWriter writer = NetProtocol.NewWriter(8);
@@ -899,6 +1110,7 @@ namespace LastStand.Net
             NetworkSession.ErrorReceived -= OnServerError;
             NetworkSession.Disconnected -= OnDisconnected;
             UnitRegistry.Unregistered -= OnReplicaUnregistered;
+            PlayerCommands.Sent -= OnCommandSent;
             PlayerCommands.Channel = null;
         }
 
@@ -907,6 +1119,48 @@ namespace LastStand.Net
             if (unit == null) return;
             replicas.Remove(unit.Id);
             aliveMismatch.Remove(unit.Id);
+            neutralAbilities.Remove(unit.Id);
+            ReleaseTelegraph(unit.Id);
+        }
+
+        private void ReleaseTelegraph(int unitId)
+        {
+            if (telegraphs.TryGetValue(unitId, out var t))
+            {
+                if (t.vfx != null) VfxPool.Release(t.vfx);
+                telegraphs.Remove(unitId);
+            }
+        }
+
+        /// <summary>Клиент: убрать подсветки замахов, удар которых так и не пришёл (крипа оглушили).</summary>
+        private void ExpireTelegraphs()
+        {
+            if (telegraphs.Count == 0)
+                return;
+            telegraphScratch.Clear();
+            foreach (var pair in telegraphs)
+                if (Time.time >= pair.Value.until)
+                    telegraphScratch.Add(pair.Key);
+            foreach (int id in telegraphScratch)
+                ReleaseTelegraph(id);
+        }
+
+        private StatusEffectData RemoteStatus(in NetProtocol.GameEvent e)
+        {
+            if (!remoteStatuses.TryGetValue(e.Other, out StatusEffectData data))
+            {
+                data = new StatusEffectData { id = "net_" + e.Other.ToString("x8") };
+                remoteStatuses[e.Other] = data;
+            }
+            int vfx = (e.Kind << 8) | e.A;
+            GameObject[] catalog = match.Config != null ? match.Config.vfxCatalog : null;
+            data.attachedVfx = vfx > 0 && catalog != null && vfx - 1 < catalog.Length ? catalog[vfx - 1] : null;
+            data.duration = Mathf.Max(0.05f, e.F);
+            data.isDebuff = e.Flag;
+            data.states = (UnitStates)e.B;
+            data.vfxHeight = e.Point.x;
+            data.moveSpeedPercent = e.Point.y;
+            return data;
         }
 
         private void OnSpawn(NetProtocol.HeroSpawn s)
@@ -936,6 +1190,11 @@ namespace LastStand.Net
                 UnitRegistry.Reassign(hero, s.UnitId);
             }
             TrackReplica(hero, s.Position, s.Yaw);
+            if (s.IsYou && hero.TryGetComponent(out NetUnitReplica own) && !NoPrediction)
+            {
+                own.Predict = true;
+                localReplica = own;
+            }
             Debug.Log($"[Net] Появился герой {hero.name}{(s.IsYou ? " (ваш)" : "")}.");
         }
 
@@ -1016,11 +1275,61 @@ namespace LastStand.Net
                 case NetProtocol.EventType.UnitSpawn:
                     SpawnReplica(e);
                     break;
+                case NetProtocol.EventType.StatusApplied:
+                {
+                    Unit u = UnitRegistry.Find(e.Unit);
+                    if (u != null && u.IsReplica && u.IsAlive)
+                    {
+                        StatusEffectData data = RemoteStatus(e);
+                        u.AddStatus(data, null, data.duration);
+                    }
+                    break;
+                }
+                case NetProtocol.EventType.StatusRemoved:
+                {
+                    Unit u = UnitRegistry.Find(e.Unit);
+                    if (u != null && u.IsReplica)
+                        u.RemoveStatus("net_" + e.Other.ToString("x8"));
+                    break;
+                }
+                case NetProtocol.EventType.GoldAward:
+                {
+                    Unit u = UnitRegistry.Find(e.Unit);
+                    if (u == null || u != match.LocalHero)
+                        break;
+                    int amount = Mathf.RoundToInt(e.F);
+                    if (e.Flag)
+                        GoldDrop.PlayAt(e.Point, u, amount);
+                    else if (u.TryGetComponent(out HeroProgression progression))
+                        progression.ShowRemoteGold(amount, e.Point);
+                    break;
+                }
+                case NetProtocol.EventType.NeutralAbility:
+                {
+                    if (!neutralAbilities.TryGetValue(e.Unit, out NeutralAbility[] list) || e.A >= list.Length)
+                        break;
+                    Unit u = UnitRegistry.Find(e.Unit);
+                    if (u == null)
+                        break;
+                    NeutralAbility a = list[e.A];
+                    var stage = (NeutralAbilities.VisualStage)e.B;
+                    if (stage != NeutralAbilities.VisualStage.StrikeHit)
+                        ReleaseTelegraph(e.Unit);
+                    GameObject telegraph = NeutralAbilities.PlayVisual(u, a, stage, UnitRegistry.Find(e.Other), e.Point);
+                    if (telegraph != null)
+                        telegraphs[e.Unit] = (telegraph, Time.time + a.castTime + 0.4f);
+                    break;
+                }
                 case NetProtocol.EventType.Despawn:
                 {
                     Unit u = UnitRegistry.Find(e.Unit);
                     if (u != null && u.IsReplica && !u.IsStructure)
+                    {
+                        // Герой бота, уступившего место человеку: участник уходит из матча вместе с героем.
+                        if (u.IsHero)
+                            match.RemovePlayer(match.PlayerOf(u));
                         Destroy(u.gameObject);
+                    }
                     break;
                 }
                 case NetProtocol.EventType.Died:
@@ -1140,6 +1449,8 @@ namespace LastStand.Net
                     NeutralCreepSpec[] specs = types[e.A].creeps;
                     if (specs == null || e.B >= specs.Length) break;
                     unit = NeutralCampManager.CreateNeutral(config, specs[e.B], e.Point, rotation, replicaRoot);
+                    if (unit != null && specs[e.B].abilities != null && specs[e.B].abilities.Length > 0)
+                        neutralAbilities[e.Unit] = specs[e.B].abilities;
                     break;
                 }
             }

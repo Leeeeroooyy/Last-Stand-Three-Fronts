@@ -28,6 +28,39 @@ namespace LastStand.Match
         /// <summary>Адрес хоста для подключения (режим Client).</summary>
         public static string JoinAddress = "127.0.0.1";
 
+        /// <summary>
+        /// Одиночная игра — матч 3×3 с ботами (2 союзника и 3 противника); выключено — тренировка одним героем.
+        /// Выбор запоминается между запусками.
+        /// </summary>
+        public static bool SoloWithBots
+        {
+            get => UnityEngine.PlayerPrefs.GetInt(SoloBotsKey, 1) != 0;
+            set
+            {
+                UnityEngine.PlayerPrefs.SetInt(SoloBotsKey, value ? 1 : 0);
+                UnityEngine.PlayerPrefs.Save();
+            }
+        }
+
+        private const string SoloBotsKey = "ls.solo_bots";
+
+        /// <summary>Сложность ботов одиночной игры. Выбор запоминается между запусками.</summary>
+        public static LastStand.Bots.BotDifficulty BotDifficulty
+        {
+            get => (LastStand.Bots.BotDifficulty)UnityEngine.Mathf.Clamp(
+                UnityEngine.PlayerPrefs.GetInt(BotDifficultyKey, (int)LastStand.Bots.BotDifficulty.Normal), 0, 2);
+            set
+            {
+                UnityEngine.PlayerPrefs.SetInt(BotDifficultyKey, (int)value);
+                UnityEngine.PlayerPrefs.Save();
+            }
+        }
+
+        private const string BotDifficultyKey = "ls.bot_difficulty";
+
+        /// <summary>Игроков в команде (матч 3×3).</summary>
+        public const int TeamSize = 3;
+
         /// <summary>Порт игры (UDP).</summary>
         public const ushort DefaultPort = 7777;
 

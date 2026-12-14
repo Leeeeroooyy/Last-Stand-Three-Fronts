@@ -69,10 +69,79 @@ namespace LastStand.Creeps
 
         private static readonly List<Unit> buffer = new List<Unit>(16);
 
+        /// <summary>Этап способности для визуала (сервер пересылает клиентам).</summary>
+        public enum VisualStage : byte
+        {
+            CastBegin = 1,
+            Release = 2,
+            DeathBurst = 3,
+            StrikeHit = 4
+        }
+
+        /// <summary>
+        /// Способность лесного крипа показана (юнит, номер способности, этап, цель, точка). Сервер пересылает это
+        /// клиентам — у них копии крипов без логики, эффект проигрывает <see cref="PlayVisual"/>.
+        /// </summary>
+        public static event Action<Unit, int, VisualStage, Unit, Vector3> AnyVisual;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => AnyVisual = null;
+
+        /// <summary>
+        /// Только визуал способности (анимация, подсветка замаха, эффект удара) — без урона и эффектов на юнитах.
+        /// Используется и на сервере, и на клиенте по событию. Возвращает подсветку замаха (её можно снять).
+        /// </summary>
+        public static GameObject PlayVisual(Unit unit, NeutralAbility a, VisualStage stage, Unit target, Vector3 point)
+        {
+            if (unit == null || a == null)
+                return null;
+            switch (stage)
+            {
+                case VisualStage.CastBegin:
+                {
+                    var anim = unit.GetComponentInChildren<UnitAnimator>();
+                    if (anim != null)
+                        anim.PlayCast(a.castTime);
+                    if (a.telegraphVfx != null)
+                        return VfxPool.Spawn(a.telegraphVfx, AbilityEffects.OnGround(unit.Position) + Vector3.up * 0.05f,
+                            Quaternion.identity, a.telegraphScale);
+                    return null;
+                }
+                case VisualStage.Release:
+                    if (a.vfx == null)
+                        return null;
+                    if (a.kind == NeutralAbilityKind.HealAlly)
+                    {
+                        Vector3 at = target != null ? target.Position : point;
+                        VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(at) + Vector3.up * 0.1f, Quaternion.identity, a.vfxScale);
+                    }
+                    else
+                        VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(unit.Position) + Vector3.up * 0.1f, Quaternion.identity, a.vfxScale);
+                    return null;
+                case VisualStage.DeathBurst:
+                    if (a.vfx != null)
+                        VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(point) + Vector3.up * 0.3f, Quaternion.identity, a.vfxScale);
+                    return null;
+                case VisualStage.StrikeHit:
+                    if (a.vfx != null && target != null)
+                        VfxPool.Spawn(a.vfx, target.HitPosition, Quaternion.identity, a.vfxScale);
+                    return null;
+            }
+            return null;
+        }
+
+        private void ShowVisual(NeutralAbility a, VisualStage stage, Unit target, Vector3 point, out GameObject telegraphOut)
+        {
+            telegraphOut = PlayVisual(unit, a, stage, target, point);
+            AnyVisual?.Invoke(unit, Array.IndexOf(abilities, a), stage, target, point);
+        }
+
+        private void ShowVisual(NeutralAbility a, VisualStage stage, Unit target, Vector3 point) =>
+            ShowVisual(a, stage, target, point, out _);
+
         private Unit unit;
         private UnitMotor motor;
         private UnitAttack attack;
-        private UnitAnimator animator;
         private NeutralCreepAI ai;
         private NeutralCamp camp;
         private NeutralAbility[] abilities = Array.Empty<NeutralAbility>();
@@ -97,7 +166,6 @@ namespace LastStand.Creeps
             unit = GetComponent<Unit>();
             motor = GetComponent<UnitMotor>();
             attack = GetComponent<UnitAttack>();
-            animator = GetComponentInChildren<UnitAnimator>();
             ai = GetComponent<NeutralCreepAI>();
         }
 
@@ -138,7 +206,7 @@ namespace LastStand.Creeps
                     continue;
                 victim.AddStatus(a.status, unit);
                 if (a.vfx != null)
-                    VfxPool.Spawn(a.vfx, victim.HitPosition, Quaternion.identity, a.vfxScale);
+                    ShowVisual(a, VisualStage.StrikeHit, victim, victim.HitPosition);
             }
         }
 
@@ -153,8 +221,7 @@ namespace LastStand.Creeps
                 Vector3 center = unit.Position;
                 AbilityEffects.DamageArea(unit, center, a.radius, a.amount, a.damageType, Element.None,
                     TeamFilter.Enemies, a.status);
-                if (a.vfx != null)
-                    VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(center) + Vector3.up * 0.3f, Quaternion.identity, a.vfxScale);
+                ShowVisual(a, VisualStage.DeathBurst, null, center);
             }
         }
 
@@ -244,13 +311,7 @@ namespace LastStand.Creeps
             attack.Cancel();
             motor.Stop();
             ai?.Hold(a.castTime);
-            if (animator != null)
-                animator.PlayCast(a.castTime);
-            if (a.telegraphVfx != null)
-            {
-                telegraph = VfxPool.Spawn(a.telegraphVfx, AbilityEffects.OnGround(unit.Position) + Vector3.up * 0.05f,
-                    Quaternion.identity, a.telegraphScale);
-            }
+            ShowVisual(a, VisualStage.CastBegin, target, unit.Position, out telegraph);
         }
 
         private void Release()
@@ -263,15 +324,13 @@ namespace LastStand.Creeps
                 case NeutralAbilityKind.Stomp:
                     AbilityEffects.DamageArea(unit, unit.Position, a.radius, a.amount, a.damageType, Element.None,
                         TeamFilter.Enemies, a.status);
-                    if (a.vfx != null)
-                        VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(unit.Position) + Vector3.up * 0.1f, Quaternion.identity, a.vfxScale);
+                    ShowVisual(a, VisualStage.Release, null, unit.Position);
                     break;
                 case NeutralAbilityKind.HealAlly:
                     if (target != null && target.IsAlive)
                     {
                         target.Heal(a.amount);
-                        if (a.vfx != null)
-                            VfxPool.Spawn(a.vfx, AbilityEffects.OnGround(target.Position) + Vector3.up * 0.1f, Quaternion.identity, a.vfxScale);
+                        ShowVisual(a, VisualStage.Release, target, target.Position);
                     }
                     break;
             }

@@ -52,6 +52,10 @@ namespace LastStand.Core
         public static event Action<Unit, Unit> AnyDied;
         /// <summary>Любой юнит возродился (герои) — сервер сообщает клиентам.</summary>
         public static event Action<Unit> AnyRevived;
+        /// <summary>На юнит наложен эффект или обновлена его длительность (сервер сообщает клиентам).</summary>
+        public static event Action<Unit, ActiveStatus> AnyStatusApplied;
+        /// <summary>Эффект снят (истёк, снят способностью или при смерти).</summary>
+        public static event Action<Unit, StatusEffectData> AnyStatusRemoved;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
@@ -59,6 +63,8 @@ namespace LastStand.Core
             AnyDamaged = null;
             AnyDied = null;
             AnyRevived = null;
+            AnyStatusApplied = null;
+            AnyStatusRemoved = null;
         }
 
         // ---------- Свойства ----------
@@ -358,6 +364,7 @@ namespace LastStand.Core
                 s.Duration = Mathf.Max(s.Remaining, duration);
                 s.Remaining = s.Duration;
                 RecalculateStats();
+                AnyStatusApplied?.Invoke(this, s);
                 return s;
             }
 
@@ -372,6 +379,7 @@ namespace LastStand.Core
             }
             statuses.Add(status);
             RecalculateStats();
+            AnyStatusApplied?.Invoke(this, status);
             return status;
         }
 
@@ -435,6 +443,7 @@ namespace LastStand.Core
             if (s.Vfx != null)
                 VfxPool.Release(s.Vfx);
             statuses.RemoveAt(index);
+            AnyStatusRemoved?.Invoke(this, s.Data);
         }
 
         private void ClearStatuses()

@@ -93,6 +93,7 @@ namespace LastStand.Heroes
             if (amount <= 0) return;
             Gold += amount;
             GoldGained?.Invoke(this, amount, source);
+            AnyGoldGained?.Invoke(this, amount, source);
             Changed?.Invoke(this);
         }
 
@@ -183,6 +184,19 @@ namespace LastStand.Heroes
         /// Клиент сетевой игры: состояние героя с сервера. gold &lt; 0 — золото не передано (чужой герой).
         /// Вызывает те же события, что и обычная игра (уровень, золото), чтобы HUD и эффекты сработали.
         /// </summary>
+        /// <summary>Любой герой получил золото (сколько, откуда; без точки — пассивное). Сервер сообщает клиентам.</summary>
+        public static event Action<HeroProgression, int, Vector3?> AnyGoldGained;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticEvents() => AnyGoldGained = null;
+
+        /// <summary>Сетевая копия: показать «+N» за добивание или награду (само золото приходит состоянием героя).</summary>
+        public void ShowRemoteGold(int amount, Vector3 source)
+        {
+            if (amount > 0)
+                GoldGained?.Invoke(this, amount, source);
+        }
+
         public void ApplyNetworkState(int level, float xp, int gold, int skillPoints)
         {
             bool changed = false;

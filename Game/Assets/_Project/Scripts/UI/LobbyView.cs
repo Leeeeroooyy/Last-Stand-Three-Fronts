@@ -38,6 +38,10 @@ namespace LastStand.UI
         public Button ChangeHeroButton { get; private set; }
         public Button StartButton { get; private set; }
         public Button LeaveButton { get; private set; }
+        /// <summary>«Боты на пустые места: вкл/выкл» — нажимает хост, остальные видят выбор.</summary>
+        public Button BotsButton { get; private set; }
+        /// <summary>Сложность ботов — нажимает хост.</summary>
+        public Button DifficultyButton { get; private set; }
 
         private void OnEnable()
         {
@@ -88,6 +92,8 @@ namespace LastStand.UI
             view.ChangeHeroButton = CloneButton(buttonTemplate, rt, "PickHero", "PICK HERO", new Vector2(-115f, -175f), buttonSize);
             view.StartButton = CloneButton(buttonTemplate, rt, "ReadyOrStart", "READY", new Vector2(115f, -175f), buttonSize);
             view.LeaveButton = CloneButton(buttonTemplate, rt, "Leave", "LEAVE", new Vector2(345f, -175f), buttonSize);
+            view.BotsButton = CloneButton(buttonTemplate, rt, "FillWithBots", "EMPTY SLOTS: BOTS", new Vector2(-115f, -112f), new Vector2(440f, 44f));
+            view.DifficultyButton = CloneButton(buttonTemplate, rt, "BotDifficulty", "BOTS: NORMAL", new Vector2(230f, -112f), new Vector2(230f, 44f));
             view.status = MakeText(rt, "Status", textStyle, string.Empty, new Vector2(0f, -250f), new Vector2(940f, 34f), 17f, Muted);
             return view;
         }
@@ -114,14 +120,20 @@ namespace LastStand.UI
                 else if (e.Team == TeamSide.Dusk && dusk < duskSlots.Length)
                     Fill(duskSlots[dusk], duskFrames[dusk++], e, me, phase);
             }
-            for (int i = dawn; i < dawnSlots.Length; i++) Empty(dawnSlots[i], dawnFrames[i]);
-            for (int i = dusk; i < duskSlots.Length; i++) Empty(duskSlots[i], duskFrames[i]);
+            bool bots = NetworkSession.FillWithBots;
+            for (int i = dawn; i < dawnSlots.Length; i++) Empty(dawnSlots[i], dawnFrames[i], bots);
+            for (int i = dusk; i < duskSlots.Length; i++) Empty(duskSlots[i], duskFrames[i], bots);
 
             bool inLobby = phase == NetProtocol.LobbyPhase.Lobby;
             TeamSide other = local.Team == TeamSide.Dawn ? TeamSide.Dusk : TeamSide.Dawn;
             int otherCount = other == TeamSide.Dawn ? dawn : dusk;
             SwitchTeamButton.interactable = hasLocal && inLobby && otherCount < NetworkSession.TeamSize;
             ChangeHeroButton.interactable = hasLocal && !inLobby && !local.Locked;
+
+            SetLabel(BotsButton, bots ? "EMPTY SLOTS: BOTS" : "EMPTY SLOTS: STAY EMPTY");
+            BotsButton.interactable = host && phase != NetProtocol.LobbyPhase.Started;
+            SetLabel(DifficultyButton, $"BOTS: {LastStand.Bots.BotTuning.Label(NetworkSession.BotDifficulty)}");
+            DifficultyButton.interactable = host && bots && phase != NetProtocol.LobbyPhase.Started;
 
             if (host)
             {
@@ -134,9 +146,13 @@ namespace LastStand.UI
                 StartButton.interactable = hasLocal && inLobby;
             }
 
-            info.SetText(host
-                ? $"HOSTING ON PORT {MatchSetup.DefaultPort}  ·  FRIENDS JOIN BY IP: {LocalAddresses()}"
-                : $"CONNECTED TO {MatchSetup.JoinAddress}");
+            string code = NetworkSession.JoinCode;
+            if (host)
+                info.SetText(code != null
+                    ? $"ROOM CODE: {code}  ·  FRIENDS ENTER IT IN \"JOIN GAME\""
+                    : $"ONLINE ROOMS UNAVAILABLE  ·  FRIENDS JOIN BY IP: {LocalAddresses()} (PORT {MatchSetup.DefaultPort})");
+            else
+                info.SetText(code != null ? $"IN ROOM {code}" : $"CONNECTED TO {MatchSetup.JoinAddress}");
 
             int ready = 0, locked = 0;
             foreach (NetProtocol.LobbyEntry e in entries)
@@ -185,9 +201,9 @@ namespace LastStand.UI
             frame.color = c;
         }
 
-        private static void Empty(TMP_Text text, Image frame)
+        private static void Empty(TMP_Text text, Image frame, bool bot)
         {
-            text.SetText("OPEN SLOT");
+            text.SetText(bot ? "OPEN SLOT  ·  <color=#8FB8E3>BOT WILL PLAY</color>" : "OPEN SLOT");
             text.color = Muted;
             Color c = frame.color;
             c.a = 0.06f;

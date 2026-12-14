@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LastStand.Bots;
 using LastStand.CameraControl;
 using LastStand.Core;
 using LastStand.Creeps;
@@ -104,9 +105,38 @@ namespace LastStand.Match
                 : config.playerHero;
             InitializeLocalView(local);
             SpawnHero(local, def);
+            SpawnBots(local);
 
             if (NetworkSession.IsServer)
                 gameObject.AddComponent<NetMatchSync>();
+        }
+
+        /// <summary>
+        /// Боты на пустые места: в одиночной игре — режим «3×3 с ботами», в сетевой — если хост включил это в лобби.
+        /// В сети люди появляются позже (когда загрузятся), поэтому места считаются по лобби.
+        /// </summary>
+        private void SpawnBots(MatchPlayer local)
+        {
+            if (NetworkSession.IsServer)
+            {
+                if (!NetworkSession.FillWithBots)
+                    return;
+                var taken = new List<string>();
+                foreach (NetProtocol.LobbyEntry e in NetworkSession.LobbyEntries)
+                    if (!string.IsNullOrEmpty(e.HeroName)) taken.Add(e.HeroName);
+                foreach (TeamSide team in new[] { TeamSide.Dawn, TeamSide.Dusk })
+                {
+                    int humans = NetworkSession.CountTeamPlayers(team);
+                    MatchBots.Fill(match, this, team, MatchSetup.TeamSize - humans, humans, NetworkSession.BotDifficulty, taken);
+                }
+                return;
+            }
+            if (NetworkSession.IsActive || !MatchSetup.SoloWithBots)
+                return;
+            TeamSide own = local.Team;
+            BotDifficulty difficulty = MatchSetup.BotDifficulty;
+            MatchBots.Fill(match, this, own, MatchSetup.TeamSize - 1, 1, difficulty);
+            MatchBots.Fill(match, this, CombatMath.Opponent(own), MatchSetup.TeamSize, 0, difficulty);
         }
 
         /// <summary>
