@@ -88,14 +88,33 @@ namespace LastStand.Match
                 Instance = null;
         }
 
+        private MatchPlayer settingsSentFor;
+        private bool sentAutoAttack;
+
+        /// <summary>
+        /// Настройки локального игрока, влияющие на его героя. Героя ведёт тот, кто ведёт матч (в сети — сервер),
+        /// поэтому они уходят приказом: при появлении игрока и при каждом изменении.
+        /// </summary>
+        private void SyncLocalSettings()
+        {
+            MatchPlayer local = LocalPlayer;
+            if (local == null)
+                return;
+            bool autoAttack = GameSettings.AutoAttack;
+            local.AutoAttack = autoAttack;
+            if (settingsSentFor == local && sentAutoAttack == autoAttack)
+                return;
+            settingsSentFor = local;
+            sentAutoAttack = autoAttack;
+            PlayerCommands.SetAutoAttack(autoAttack);
+        }
+
         private void Update()
         {
             if (Phase == MatchPhase.Ended)
                 return;
 
-            // Настройки локального игрока, влияющие на его героя (в сети — уйдут на сервер командой).
-            if (LocalPlayer != null)
-                LocalPlayer.AutoAttack = GameSettings.AutoAttack;
+            SyncLocalSettings();
 
             MatchTime += Time.deltaTime;
             if (Phase == MatchPhase.PreGame && MatchTime >= 0f)

@@ -20,7 +20,10 @@ namespace LastStand.Match
         UseItem = 9,
         Teleport = 10,
         /// <summary>Клавиша для тестирования (Slot — какая). Сервер исполняет только в редакторе и отладочных сборках.</summary>
-        Cheat = 11
+        Cheat = 11,
+        /// <summary>Настройка «Автоатака» игрока (Flag — включена). Герой ведётся там, где идёт матч, — в сети
+        /// это сервер, поэтому настройка уходит туда приказом.</summary>
+        SetAutoAttack = 12
     }
 
     /// <summary>
@@ -128,6 +131,10 @@ namespace LastStand.Match
 
         /// <summary>Клавиша для тестирования (DevCheats): исполняет тот, кто ведёт матч.</summary>
         public static void Cheat(int code) => Send(new PlayerCommand { Type = PlayerCommandType.Cheat, Slot = code });
+
+        /// <summary>Сообщить, включена ли у игрока автоатака.</summary>
+        public static void SetAutoAttack(bool enabled) =>
+            Send(new PlayerCommand { Type = PlayerCommandType.SetAutoAttack, Flag = enabled });
     }
 
     /// <summary>
@@ -146,6 +153,12 @@ namespace LastStand.Match
         {
             MatchManager match = MatchManager.Instance;
             MatchPlayer player = match != null ? match.PlayerById(c.PlayerId) : null;
+            if (player != null && c.Type == PlayerCommandType.SetAutoAttack)
+            {
+                // Настройка, а не приказ герою: действует и пока герой мёртв или ещё не появился.
+                player.AutoAttack = c.Flag;
+                return true;
+            }
             Unit hero = player != null ? player.Hero : null;
             if (hero == null)
                 return false;
