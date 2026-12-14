@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 37000f4e8d7ac314fa0add0021927753, type: 3}
+  m_Name: Hero_Morrow
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Heroes.HeroDefinition
+  heroName: Morrow
+  title: the Grave Tide
+  role: 0
+  lore: A Dusk revenant who grows stronger with every soul on the battlefield. Each fallen foe feeds his blades, and when the tide turns he lets the dead scream through him.
+  portrait: {fileID: 21300000, guid: b44fd60c07ae1de4fb641322344945df, type: 3}
+  cardPortrait: {fileID: 21300000, guid: e0137db22d67c2b49b238cb495cd3e9b, type: 3}
+  accentColor: {r: 0.72, g: 0.42, b: 1, a: 1}
+  prefab: {fileID: 5845920772842350143, guid: 70646070e460441499f95f2ade319612, type: 3}
+  stats:
+    maxHealth: 580
+    healthRegen: 1.6
+    maxMana: 260
+    manaRegen: 1
+    armor: 3
+    magicResist: 0.25
+    damageMin: 40
+    damageMax: 46
+    attackRange: 1.5
+    baseAttackTime: 1.6
+    attackSpeed: 110
+    attackPoint: 0.35
+    attackBackswing: 0.35
+    projectileSpeed: 0
+    moveSpeed: 6.2
+    turnRate: 1000
+    acquisitionRange: 7
+    visionRange: 14
+    goldBounty: 0
+    goldBountyMax: 0
+    xpBounty: 0
+  growth:
+    health: 78
+    mana: 24
+    damage: 2.8
+    armor: 0.35
+    attackSpeed: 3
+    healthRegen: 0.1
+    manaRegen: 0.05
+  bodyRadius: 0.45
+  barHeight: 3
+  abilities:
+  - {fileID: 11400000, guid: 726de82f055ab6e42be5a899e77596dd, type: 2}
+  - {fileID: 11400000, guid: 6b725eefbb4d8414c9ebc9f699c37c26, type: 2}
+  - {fileID: 11400000, guid: 8c862d105f5ea86488d0ac30b7664f39, type: 2}
+  - {fileID: 11400000, guid: bd526ae8da8662047a3f15729726972b, type: 2}

@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 08b4e1a41d818b743b33400e4e37d1a5, type: 3}
+  m_Name: Ability_Requiem
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.RequiemAbility
+  displayName: Requiem
+  description: 'Morrow unleashes the souls he carries in a scream around him. Enemies nearby take magic damage that grows with his souls and are filled with dread: slowed and unable to attack. The souls return to him.'
+  icon: {fileID: 21300000, guid: 46025a5e63ea73b4cb5f29cc2e933cde, type: 3}
+  element: 4
+  isUltimate: 1
+  maxLevel: 3
+  targeting: 0
+  targetTeam: 0
+  castPoint: 0.5
+  castAnimation: Skill_Requiem
+  manaCost:
+  - 150
+  - 225
+  - 300
+  cooldown:
+  - 100
+  - 85
+  - 70
+  castRange:
+  - 0
+  areaRadius:
+  - 6
+  lineWidth: 0
+  damage:
+  - 100
+  - 150
+  - 200
+  damagePerSoul:
+  - 4
+  - 5
+  - 6
+  damageType: 1
+  dreadDuration:
+  - 1.5
+  - 2
+  - 2.5
+  dread:
+    id: requiem_dread
+    duration: 1.5
+    isDebuff: 1
+    moveSpeedPercent: -40
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 8
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 8081728586013704451, guid: 9955d3bb55b23574896fa57aa7597c07, type: 3}
+    vfxHeight: 0
+  castVfx: {fileID: 4012766728550333150, guid: 343c681ce039fa94d852f90e0eeb2174, type: 3}
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

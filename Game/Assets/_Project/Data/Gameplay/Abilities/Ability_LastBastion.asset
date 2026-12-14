@@ -1,0 +1,105 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f4182c06821818b41a9421f6791d5828, type: 3}
+  m_Name: Ability_LastBastion
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.FortressAbility
+  displayName: Last Bastion
+  description: 'Bastion drives his shield into the ground: enemies around him take magic damage and are stunned. For the duration he becomes a fortress: enemies near him are slowed and burned, allies near him gain armor, and he gains massive armor and health regeneration.'
+  icon: {fileID: 21300000, guid: d531a2bc2c3a5b14fa40525bb559fc10, type: 3}
+  element: 0
+  isUltimate: 1
+  maxLevel: 3
+  targeting: 0
+  targetTeam: 0
+  castPoint: 0.3
+  castAnimation: Skill_LastBastion
+  manaCost:
+  - 150
+  - 200
+  - 250
+  cooldown:
+  - 90
+  - 80
+  - 70
+  castRange:
+  - 0
+  areaRadius:
+  - 5
+  lineWidth: 0
+  damage:
+  - 100
+  - 150
+  - 200
+  damageType: 1
+  stunDuration:
+  - 1
+  - 1.25
+  - 1.5
+  stun:
+    id: stun
+    duration: 1
+    isDebuff: 1
+    moveSpeedPercent: 0
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 1
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 495232017416787761, guid: 934bbac7d41ad0841aa622e714447dd6, type: 3}
+    vfxHeight: 1.02
+  duration:
+  - 6
+  - 7
+  - 8
+  tickInterval: 0.5
+  damagePerSecond:
+  - 30
+  - 45
+  - 60
+  inside:
+    id: last_bastion_ground
+    duration: 0.75
+    isDebuff: 1
+    moveSpeedPercent: -25
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 0
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 0}
+    vfxHeight: 0.5
+  selfId: last_bastion
+  selfArmor:
+  - 12
+  - 16
+  - 20
+  selfHealthRegen:
+  - 10
+  - 15
+  - 20
+  allyId: last_bastion_ally
+  allyArmor:
+  - 5
+  - 7
+  - 9
+  castVfx: {fileID: 7992697504719144873, guid: facd400e1d1ac284ea8a66642e786555, type: 3}
+  pulseVfx: {fileID: 3289725542112885731, guid: c01966567e0608f47bf9467eb79265dc, type: 3}
+  pulseRepeat: 1
+  selfVfx: {fileID: 6192967918598506465, guid: d174879b4acc67744b53b5ea6fb3b585, type: 3}
+  allyVfx: {fileID: 70670443379911581, guid: 76eff73ef47676b40b553a852347c443, type: 3}
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}

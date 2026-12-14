@@ -25,24 +25,24 @@ MonoBehaviour:
     role: 0
     lore: 
     portrait: {fileID: 0}
-  - hero: {fileID: 0}
-    name: Bastion
-    title: the Iron Oath
-    role: 1
-    lore: 'A living wall of the Dawn: where Bastion stands, the lane does not fall.'
-    portrait: {fileID: 21300000, guid: 84c53a05a71f3c148bfe5deb513d76a9, type: 3}
+  - hero: {fileID: 11400000, guid: d597a8c5572ba3d48b164b7b7b9dfde7, type: 2}
+    name: ???
+    title: 
+    role: 0
+    lore: 
+    portrait: {fileID: 0}
   - hero: {fileID: 11400000, guid: d542bd80c4f31e1448320c2b06e9b4cd, type: 2}
     name: ???
     title: 
     role: 0
     lore: 
     portrait: {fileID: 0}
-  - hero: {fileID: 0}
-    name: Morrow
-    title: the Grave Tide
+  - hero: {fileID: 11400000, guid: 67f0b2e646b2baf42a32ef890dfe9d9f, type: 2}
+    name: ???
+    title: 
     role: 0
-    lore: A Dusk revenant who grows stronger with every soul on the battlefield.
-    portrait: {fileID: 21300000, guid: e0137db22d67c2b49b238cb495cd3e9b, type: 3}
+    lore: 
+    portrait: {fileID: 0}
   - hero: {fileID: 11400000, guid: 51020d444a67e404885f0566bd347a9d, type: 2}
     name: ???
     title: 

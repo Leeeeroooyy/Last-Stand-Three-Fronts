@@ -1,0 +1,66 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ffcc278908e7dd346bb3bae6cf982383, type: 3}
+  m_Name: Ability_GraveTide
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.SkillshotAbility
+  displayName: Grave Tide
+  description: Morrow calls a tide of the restless dead that rolls forward, dealing magic damage to every enemy in its path and slowing them.
+  icon: {fileID: 21300000, guid: 0baa50a83d80f934dace97aef7cd6158, type: 3}
+  element: 4
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 3
+  targetTeam: 0
+  castPoint: 0.3
+  castAnimation: Skill_GraveTide
+  manaCost:
+  - 100
+  - 110
+  - 120
+  - 130
+  cooldown:
+  - 13
+  - 12
+  - 11
+  - 10
+  castRange:
+  - 11
+  areaRadius:
+  - 0
+  lineWidth: 2.2
+  damage:
+  - 70
+  - 120
+  - 170
+  - 220
+  damageType: 1
+  speed: 18
+  pierce: 1
+  flightHeight: 0.8
+  onHit:
+    id: grave_tide_slow
+    duration: 2
+    isDebuff: 1
+    moveSpeedPercent: -35
+    attackSpeedBonus: 0
+    armorBonus: 0
+    damageBonus: 0
+    healthRegenBonus: 0
+    states: 0
+    damagePerSecond: 0
+    damageType: 1
+    element: 0
+    attachedVfx: {fileID: 0}
+    vfxHeight: 0.5
+  projectileVfx: {fileID: 8536147287859582996, guid: adc62f298336bed4fb2e5f99f6b81144, type: 3}
+  hitVfx: {fileID: 6454278851853136065, guid: f69bb02927c7d364fb928dbb291eff95, type: 3}
+  castVfx: {fileID: 0}

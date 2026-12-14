@@ -1,0 +1,44 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4fee21743d148a24f938cc3eaa8fec4a, type: 3}
+  m_Name: Ability_Unbroken
+  m_EditorClassIdentifier: Assembly-CSharp::LastStand.Abilities.UnbrokenPassive
+  displayName: Unbroken
+  description: 'The deeper Bastion is wounded, the harder he holds: he gains armor and health regeneration as his health drops, up to the full bonus at low health.'
+  icon: {fileID: 21300000, guid: b90c2a16939b33d48b9e34c1671aa3f7, type: 3}
+  element: 0
+  isUltimate: 0
+  maxLevel: 4
+  targeting: 4
+  targetTeam: 1
+  castPoint: 0
+  castAnimation: 
+  manaCost:
+  - 0
+  cooldown:
+  - 0
+  castRange:
+  - 0
+  areaRadius:
+  - 0
+  lineWidth: 0
+  maxArmor:
+  - 4
+  - 6
+  - 8
+  - 10
+  maxHealthRegen:
+  - 6
+  - 10
+  - 14
+  - 18
+  fullBonusAtHealth: 0.2
