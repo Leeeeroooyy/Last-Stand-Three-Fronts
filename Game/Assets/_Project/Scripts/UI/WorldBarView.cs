@@ -35,6 +35,7 @@ namespace LastStand.UI
                 UnitKind.Creep => new Vector2(66f, 10f),
                 UnitKind.Tower => new Vector2(134f, 12f),
                 UnitKind.Barracks => new Vector2(144f, 12f),
+                UnitKind.Soul => new Vector2(72f, 9f),
                 _ => new Vector2(210f, 14f)
             };
             healthFrame.sizeDelta = size;

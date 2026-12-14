@@ -148,7 +148,7 @@ namespace LastStand.Creeps
             for (int i = 0; i < units.Count; i++)
             {
                 Unit u = units[i];
-                if (u == null || u == unit || !u.IsAlive || u.IsInvulnerable || !CombatMath.IsEnemy(unit.Team, u.Team))
+                if (u == null || u == unit || !u.IsAlive || u.IsInvulnerable || u.IsSoul || !CombatMath.IsEnemy(unit.Team, u.Team))
                     continue;
                 float d = CombatMath.FlatDistance(transform.position, u.Position) - u.Radius;
                 if (d > range)

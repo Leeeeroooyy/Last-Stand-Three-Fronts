@@ -209,6 +209,7 @@ namespace LastStand.UI
                 UnitKind.Tower => "tower",
                 UnitKind.Barracks => "barracks",
                 UnitKind.Ancient => "ancient",
+                UnitKind.Soul => "soul",
                 _ => "unit"
             };
             // Уровень чужих героев у клиента не приходит с сервера — показываем его только там, где он точный.

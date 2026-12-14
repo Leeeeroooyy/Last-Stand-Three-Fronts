@@ -172,6 +172,8 @@ namespace LastStand.Net
             HeroProgression.AnyGoldGained += OnGoldGained;
             GoldDrop.Awarded += OnGoldCoins;
             NeutralAbilities.AnyVisual += OnNeutralVisual;
+            SoulPath.SoulAppeared += OnSoulAppeared;
+            SoulPath.ShrineReached += OnShrineReached;
             BuildVfxIndex();
 
             // Клиенты, которые успели загрузиться раньше хоста.
@@ -206,6 +208,8 @@ namespace LastStand.Net
             HeroProgression.AnyGoldGained -= OnGoldGained;
             GoldDrop.Awarded -= OnGoldCoins;
             NeutralAbilities.AnyVisual -= OnNeutralVisual;
+            SoulPath.SoulAppeared -= OnSoulAppeared;
+            SoulPath.ShrineReached -= OnShrineReached;
 
             foreach (var pair in errorHooks)
                 if (pair.Key != null) pair.Key.OrderError -= pair.Value;
@@ -553,6 +557,37 @@ namespace LastStand.Net
                 Point = unit.transform.position, F = unit.transform.eulerAngles.y
             };
             OnReplicableSpawned(unit, e);
+        }
+
+        /// <summary>Душа героя (Путь души) — как крип: своя команда знает сразу, враги — когда увидят.</summary>
+        private void OnSoulAppeared(Unit hero, Unit soul)
+        {
+            if (hero == null || soul == null || soul.IsReplica)
+                return;
+            var e = new NetProtocol.GameEvent
+            {
+                Type = NetProtocol.EventType.UnitSpawn, Unit = soul.Id, Kind = (byte)NetProtocol.SpawnKind.Soul,
+                Other = hero.Id, Team = (byte)hero.Team,
+                Point = soul.transform.position, F = soul.transform.eulerAngles.y
+            };
+            OnReplicableSpawned(soul, e);
+        }
+
+        /// <summary>Душа дошла до святилища — своей команде и тем, кто видит святилище.</summary>
+        private void OnShrineReached(Unit hero, Vector3 shrine, float saved, float remaining)
+        {
+            if (hero == null)
+                return;
+            byte mask = 0;
+            FogOfWar fog = FogOfWar.Instance;
+            for (int team = 0; team < TeamCount; team++)
+                if (SideOf(team) == hero.Team || fog == null || fog.IsVisible(SideOf(team), shrine))
+                    mask |= (byte)(1 << team);
+            Queue(new NetProtocol.GameEvent
+            {
+                Type = NetProtocol.EventType.SoulShrine, Unit = hero.Id,
+                Other = Mathf.RoundToInt(saved * 1000f), Point = shrine, F = remaining
+            }, mask);
         }
 
         private void OnReplicableSpawned(Unit unit, in NetProtocol.GameEvent e)
@@ -1067,6 +1102,9 @@ namespace LastStand.Net
         {
             if (localReplica == null)
                 return;
+            // Герой мёртв — приказы идут его душе (Путь души), её ведёт сервер без предсказания.
+            if (localReplica.TryGetComponent(out Unit own) && !own.IsAlive)
+                return;
             switch (command.Type)
             {
                 case PlayerCommandType.Move:
@@ -1419,6 +1457,9 @@ namespace LastStand.Net
                     if (weather != null) weather.PlayRemoteLightning(e.Point, e.F);
                     break;
                 }
+                case NetProtocol.EventType.SoulShrine:
+                    SoulPath.ApplyRemoteShrine(UnitRegistry.Find(e.Unit), e.Point, e.Other / 1000f, e.F);
+                    break;
             }
         }
 
@@ -1453,6 +1494,10 @@ namespace LastStand.Net
                         neutralAbilities[e.Unit] = specs[e.B].abilities;
                     break;
                 }
+                case NetProtocol.SpawnKind.Soul:
+                    unit = SoulPath.CreateSoul(config.soulPath, UnitRegistry.Find(e.Other), e.Point, replicaRoot, config.unitDeathVfx);
+                    if (unit != null) unit.transform.rotation = rotation;
+                    break;
             }
             if (unit == null)
             {

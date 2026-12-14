@@ -59,7 +59,7 @@ namespace LastStand.Creeps
         /// <summary>Новая цель взамен потерянной: ближайший враг в радиусе привязки лагеря (строения исключены).</summary>
         public Unit FindThreat(Unit self) =>
             UnitRegistry.FindClosest(self.Position, self.Team, TeamFilter.Enemies, self.AcquisitionRange, self,
-                includeStructures: false) is Unit u && WithinLeash(u.Position) ? u : null;
+                includeStructures: false, includeSouls: false) is Unit u && WithinLeash(u.Position) ? u : null;
 
         /// <summary>Лагерь занят: в центре стоит кто-то не из лагеря (как в Dota — блок респауна).</summary>
         public bool IsBlocked(float radius)

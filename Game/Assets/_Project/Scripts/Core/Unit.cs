@@ -118,6 +118,8 @@ namespace LastStand.Core
         public float BarHeight => barHeight;
         public bool IsAlive { get; private set; } = true;
         public bool IsHero => kind == UnitKind.Hero;
+        /// <summary>Душа погибшего героя (Путь души). Крипы, башни и нейтралы её не трогают — только герои.</summary>
+        public bool IsSoul => kind == UnitKind.Soul;
         public bool IsStructure => kind == UnitKind.Tower || kind == UnitKind.Barracks || kind == UnitKind.Ancient;
         public Vector3 Position => transform.position;
         public Vector3 HitPosition => hitPoint != null ? hitPoint.position : transform.position + Vector3.up * Mathf.Min(barHeight * 0.5f, 2.5f);

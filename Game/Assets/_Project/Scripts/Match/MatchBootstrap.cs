@@ -69,6 +69,7 @@ namespace LastStand.Match
                 var replicaWeather = GetComponent<WeatherSystem>();
                 if (replicaWeather == null) replicaWeather = gameObject.AddComponent<WeatherSystem>();
                 replicaWeather.InitializeReplica(config.weather);
+                AddSoulPath(authority: false);
                 gameObject.AddComponent<NetMatchSync>();
                 return;
             }
@@ -90,6 +91,8 @@ namespace LastStand.Match
             if (weather == null) weather = gameObject.AddComponent<WeatherSystem>();
             weather.Initialize(config.weather);
 
+            AddSoulPath(authority: true);
+
             // Участник за этим компьютером (в сетевой игре — хост; игроки подключений добавляет NetMatchSync).
             MatchPlayer local = match.AddPlayer(new MatchPlayer
             {
@@ -109,6 +112,14 @@ namespace LastStand.Match
 
             if (NetworkSession.IsServer)
                 gameObject.AddComponent<NetMatchSync>();
+        }
+
+        /// <summary>Путь души: душа погибшего героя идёт к святилищу (решает тот, кто ведёт матч).</summary>
+        private void AddSoulPath(bool authority)
+        {
+            var soulPath = GetComponent<SoulPath>();
+            if (soulPath == null) soulPath = gameObject.AddComponent<SoulPath>();
+            soulPath.Initialize(config.soulPath, config.unitDeathVfx, authority);
         }
 
         /// <summary>
@@ -155,6 +166,7 @@ namespace LastStand.Match
 
             EconomyHudView.Attach(config.economy);
             SelectedUnitView.Attach();
+            SoulHudView.Attach();
             LastStand.UI.Minimap.MinimapView.Attach();
         }
 

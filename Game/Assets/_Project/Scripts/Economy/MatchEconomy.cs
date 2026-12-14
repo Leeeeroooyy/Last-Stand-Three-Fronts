@@ -42,6 +42,9 @@ namespace LastStand.Economy
         {
             if (settings == null || victim == null)
                 return;
+            // Душа погибшего героя (Путь души): ни золота, ни опыта — награда в том, что враг вернётся позже.
+            if (victim.IsSoul)
+                return;
 
             if (victim.IsHero)
             {

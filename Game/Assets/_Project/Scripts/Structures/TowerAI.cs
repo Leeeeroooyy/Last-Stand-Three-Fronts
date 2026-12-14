@@ -52,7 +52,7 @@ namespace LastStand.Structures
                     target = null;
                 if (target == null)
                     target = UnitRegistry.FindClosest(unit.Position, unit.Team, TeamFilter.Enemies,
-                        unit.AttackRange + unit.Radius, unit, includeStructures: false, includeNeutrals: false);
+                        unit.AttackRange + unit.Radius, unit, includeStructures: false, includeNeutrals: false, includeSouls: false);
             }
 
             if (target != null && attack.Tick(target) == AttackStatus.NoTarget)
@@ -61,7 +61,7 @@ namespace LastStand.Structures
 
         /// <summary>Башня бьёт только живых уязвимых врагов, но не нейтралов.</summary>
         private static bool IsValidTarget(Unit candidate) =>
-            candidate.IsAlive && !candidate.IsInvulnerable && candidate.Team != TeamSide.Neutral;
+            candidate.IsAlive && !candidate.IsInvulnerable && candidate.Team != TeamSide.Neutral && !candidate.IsSoul;
 
         private void OnAnyDamaged(Unit victim, DamageInfo info, float amount)
         {

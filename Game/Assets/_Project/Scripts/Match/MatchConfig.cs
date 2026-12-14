@@ -65,6 +65,9 @@ namespace LastStand.Match
         [Header("Возрождение героев и фаза Last Stand")]
         public RespawnSettings respawn = new RespawnSettings();
 
+        [Header("Путь души: душа погибшего героя идёт к святилищу")]
+        public SoulPathSettings soulPath = new SoulPathSettings();
+
         [Header("Погода: дождь, туман, гроза")]
         public WeatherSettings weather = new WeatherSettings();
 

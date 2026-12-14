@@ -1,6 +1,8 @@
 using System.Globalization;
 using LastStand.Audio;
 using LastStand.Controls;
+using LastStand.Core;
+using LastStand.Heroes;
 using LastStand.Match;
 using TMPro;
 using UnityEngine;
@@ -35,6 +37,9 @@ namespace LastStand.UI
             MatchManager.LastStandStarted += OnLastStandStarted;
             WeatherSystem.WarningIssued += OnWeatherWarning;
             WeatherSystem.Changed += OnWeatherChanged;
+            SoulPath.SoulAppeared += OnSoulAppeared;
+            SoulPath.ShrineReached += OnShrineReached;
+            SoulPath.SoulDestroyed += OnSoulDestroyed;
         }
 
         private void OnDisable()
@@ -42,6 +47,9 @@ namespace LastStand.UI
             MatchManager.LastStandStarted -= OnLastStandStarted;
             WeatherSystem.WarningIssued -= OnWeatherWarning;
             WeatherSystem.Changed -= OnWeatherChanged;
+            SoulPath.SoulAppeared -= OnSoulAppeared;
+            SoulPath.ShrineReached -= OnShrineReached;
+            SoulPath.SoulDestroyed -= OnSoulDestroyed;
             if (commander != null) commander.Notify -= ShowError;
             commander = null;
         }
@@ -66,6 +74,33 @@ namespace LastStand.UI
         {
             string effect = WeatherHudView.EffectOf(kind, WeatherSystem.Instance != null ? WeatherSystem.Instance.Settings : null);
             ShowHeadline(string.IsNullOrEmpty(effect) ? "THE WEATHER CALMS" : effect, WeatherHudView.NameOf(kind), 3.2f);
+        }
+
+        // ---------- Путь души ----------
+
+        private static Unit LocalHero => MatchManager.Instance != null ? MatchManager.Instance.LocalHero : null;
+
+        private void OnSoulAppeared(Unit hero, Unit soul)
+        {
+            if (hero != null && hero == LocalHero)
+                ShowHeadline("YOUR SOUL RISES", "REACH A FOREST SHRINE", 3f);
+        }
+
+        private void OnShrineReached(Unit hero, Vector3 shrine, float saved, float remaining)
+        {
+            if (hero != null && hero == LocalHero)
+                ShowHeadline("SHRINE REACHED", "RESPAWN -" + Mathf.RoundToInt(saved).ToString(CultureInfo.InvariantCulture) + "S", 3f);
+        }
+
+        private void OnSoulDestroyed(Unit hero, Unit killer)
+        {
+            Unit local = LocalHero;
+            if (hero == null || local == null)
+                return;
+            if (hero == local)
+                ShowHeadline("YOUR SOUL WAS DESTROYED", "NO SHRINE THIS TIME", 3f);
+            else if (killer == local)
+                ShowHeadline("ENEMY SOUL DESTROYED", hero.DisplayName.ToUpperInvariant(), 2.2f);
         }
 
         public void ShowError(string message)

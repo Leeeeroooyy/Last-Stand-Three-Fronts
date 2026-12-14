@@ -18,7 +18,7 @@ namespace LastStand.Net
     public static class NetProtocol
     {
         /// <summary>Версия протокола: клиент с другой версией не будет принят.</summary>
-        public const int Version = 8;
+        public const int Version = 9;
 
         /// <summary>Клиент загрузил карту и готов получать мир (клиент → сервер).</summary>
         public const string Ready = "LS.Ready";
@@ -255,14 +255,18 @@ namespace LastStand.Net
             /// <summary>Золото за добивание — только тому, кто добил: «+N» и монеты.</summary>
             GoldAward = 16,
             /// <summary>Способность лесного крипа: замах, удар, взрыв при смерти.</summary>
-            NeutralAbility = 17
+            NeutralAbility = 17,
+            /// <summary>Душа героя дошла до святилища (Путь души): время возрождения сокращено.</summary>
+            SoulShrine = 18
         }
 
         /// <summary>Вид юнита, который клиент должен создать сам (UnitSpawn).</summary>
         public enum SpawnKind : byte
         {
             LaneCreep = 1,
-            Neutral = 2
+            Neutral = 2,
+            /// <summary>Душа погибшего героя (Путь души); Other — номер героя.</summary>
+            Soul = 3
         }
 
         /// <summary>
@@ -276,6 +280,8 @@ namespace LastStand.Net
         /// B (UnitStates), Flag (дебафф), F (длительность), Point.x (высота эффекта), Point.y (скорость, %).
         /// StatusRemoved: Unit, Other. GoldAward: Unit (герой), Point (где добит), F (сколько), Flag (true — монеты к герою, false — «+N»).
         /// NeutralAbility: Unit, A (номер способности), B (NeutralAbilities.VisualStage), Other (цель), Point.
+        /// UnitSpawn вида Soul дополнительно несёт Other (номер героя).
+        /// SoulShrine: Unit (герой), Other (сэкономлено, мс), Point (святилище), F (осталось до возрождения, с).
         /// </summary>
         public struct GameEvent
         {
@@ -305,6 +311,8 @@ namespace LastStand.Net
                     w.WriteValueSafe(e.Flag);
                     w.WriteValueSafe(e.Point);
                     w.WriteValueSafe(e.F);
+                    if (e.Kind == (byte)SpawnKind.Soul)
+                        w.WriteValueSafe(e.Other);
                     break;
                 case EventType.Despawn:
                 case EventType.Revived:
@@ -379,6 +387,12 @@ namespace LastStand.Net
                     w.WriteValueSafe(e.Other);
                     w.WriteValueSafe(e.Point);
                     break;
+                case EventType.SoulShrine:
+                    w.WriteValueSafe(e.Unit);
+                    w.WriteValueSafe(e.Other);
+                    w.WriteValueSafe(e.Point);
+                    w.WriteValueSafe(e.F);
+                    break;
             }
         }
 
@@ -398,6 +412,8 @@ namespace LastStand.Net
                     r.ReadValueSafe(out e.Flag);
                     r.ReadValueSafe(out e.Point);
                     r.ReadValueSafe(out e.F);
+                    if (e.Kind == (byte)SpawnKind.Soul)
+                        r.ReadValueSafe(out e.Other);
                     break;
                 case EventType.Despawn:
                 case EventType.Revived:
@@ -474,6 +490,12 @@ namespace LastStand.Net
                     r.ReadValueSafe(out e.B);
                     r.ReadValueSafe(out e.Other);
                     r.ReadValueSafe(out e.Point);
+                    break;
+                case EventType.SoulShrine:
+                    r.ReadValueSafe(out e.Unit);
+                    r.ReadValueSafe(out e.Other);
+                    r.ReadValueSafe(out e.Point);
+                    r.ReadValueSafe(out e.F);
                     break;
                 default:
                     throw new InvalidDataException($"Unknown event type {type}");

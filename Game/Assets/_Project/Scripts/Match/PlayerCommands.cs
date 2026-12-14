@@ -165,6 +165,10 @@ namespace LastStand.Match
             if (match.Phase == MatchPhase.Ended)
                 return false;
 
+            // Герой мёртв, но по карте идёт его душа (Путь души) — движение достаётся ей.
+            if (!hero.IsAlive && SoulPath.TryCommand(hero, c))
+                return true;
+
             var controller = hero.GetComponent<HeroController>();
             switch (c.Type)
             {

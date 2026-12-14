@@ -32,6 +32,8 @@ namespace LastStand.Heroes
         public HeroInventory Inventory => inventory;
         public bool IsRespawning => respawnRoutine != null;
         public float RespawnRemaining { get; private set; }
+        /// <summary>Полное время текущего возрождения, с (от него считается награда святилища Пути души).</summary>
+        public float RespawnTotal { get; private set; }
 
         public event Action<Hero> Respawned;
 
@@ -79,6 +81,7 @@ namespace LastStand.Heroes
             // Время растёт с уровнем героя и временем матча, в фазе Last Stand умножается (MatchConfig.respawn).
             float time = match != null ? match.GetHeroRespawnTime(Level) : 6f;
             RespawnRemaining = time;
+            RespawnTotal = time;
 
             bool hidden = false;
             while (RespawnRemaining > 0f)
@@ -111,6 +114,17 @@ namespace LastStand.Heroes
             SetVisible(true);
             respawnRoutine = null;
             Respawned?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Сократить идущее возрождение: оставшееся время становится remaining (только уменьшается).
+        /// Вызывает Путь души (сервер) и сеть (копия героя у клиента — чтобы таймер совпал с сервером).
+        /// </summary>
+        public void ShortenRespawn(float remaining)
+        {
+            if (!IsRespawning)
+                return;
+            RespawnRemaining = Mathf.Clamp(remaining, 0f, RespawnRemaining);
         }
 
         private void SetVisible(bool visible)

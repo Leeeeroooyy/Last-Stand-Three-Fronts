@@ -10,7 +10,9 @@ namespace LastStand.Core
         Creep = 1,
         Tower = 2,
         Barracks = 3,
-        Ancient = 4
+        Ancient = 4,
+        /// <summary>Душа погибшего героя (Путь души): медленная, без атаки, её могут убить вражеские герои.</summary>
+        Soul = 5
     }
 
     public enum DamageType
