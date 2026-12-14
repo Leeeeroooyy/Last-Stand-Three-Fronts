@@ -14,7 +14,7 @@ using U = LastStand.EditorTools.Gameplay.EditorAssetUtil;
 namespace LastStand.EditorTools.Gameplay
 {
     /// <summary>
-    /// Общие шаги сборки героев (Vesper, Ignara): кольцо выделения, NavMeshAgent, перекрашенные копии общих
+    /// Общие шаги сборки героев (Vesper, Ignara, Bastion, Morrow): кольцо выделения, NavMeshAgent, перекрашенные копии общих
     /// эффектов, иконки-заглушки и место в списке героев.
     /// </summary>
     internal static class HeroBuilderKit
@@ -166,11 +166,10 @@ namespace LastStand.EditorTools.Gameplay
             EditorUtility.SetDirty(roster);
         }
 
-        /// <summary>Портреты героя (карточка и HUD); рисует недостающие. Возвращает (HUD, карточка).</summary>
+        /// <summary>Портреты героя (карточка и HUD); рисует недостающие и устаревшие. Возвращает (HUD, карточка).</summary>
         public static (Sprite hud, Sprite card) Portraits(string key, string heroName)
         {
-            if (HeroPortraits.Load(key) == null || HeroPortraits.LoadHud(key) == null)
-                HeroPortraits.RenderAll(false);
+            HeroPortraits.RenderAll(false);
             Sprite card = HeroPortraits.Load(key);
             Sprite hud = HeroPortraits.LoadHud(key);
             if (card == null || hud == null)

@@ -216,7 +216,14 @@ namespace LastStand.EditorTools.ThirdParty
         public sealed class CharacterSpec
         {
             public string Model;
+            /// <summary>
+            /// Своё имя аниматора и материала (AC_{Name}, M_KK_{Name}), если модель уже занята другим юнитом
+            /// со своим набором клипов. Пусто — AC_{Model} и M_KK_{Model}.
+            /// </summary>
+            public string Name;
             public string Texture;
+            /// <summary>Оттенок текстуры тела (только вместе со своим Name, чтобы не перекрасить общий материал).</summary>
+            public Color Tint = Color.white;
             public float Scale = 1f;
             /// <summary>Объекты-реквизит в руках, которые оставляем (остальной реквизит из FBX скрывается).</summary>
             public string[] KeepProps = new string[0];
@@ -244,6 +251,9 @@ namespace LastStand.EditorTools.ThirdParty
             /// <summary>Скорость бега, при которой ноги клипа не скользят, м/с.</summary>
             public float RunSpeed = 5.5f;
             public Color? EyeGlow;
+
+            /// <summary>Имя для аниматора и материала: Name или Model.</summary>
+            public string Id => string.IsNullOrEmpty(Name) ? Model : Name;
         }
 
         /// <summary>Реквизит в руках персонажей KayKit (всё, что прикреплено к handslot).</summary>
@@ -268,7 +278,8 @@ namespace LastStand.EditorTools.ThirdParty
                     AddModel(slot, $"{WeaponsDir}/{file}.fbx", file, Vector3.zero, 1f);
             }
 
-            Material body = TexturedMaterial($"M_KK_{spec.Model}", $"{CharactersDir}/{spec.Texture}", Color.white, 0.15f);
+            Material body = TexturedMaterial($"M_KK_{spec.Id}", $"{CharactersDir}/{spec.Texture}",
+                string.IsNullOrEmpty(spec.Name) ? Color.white : spec.Tint, 0.15f);
             Material eyes = spec.EyeGlow.HasValue
                 ? TexturedMaterial($"M_KK_{spec.Model}_Eyes", null, spec.EyeGlow.Value, 0.5f, emission: spec.EyeGlow.Value * 3f)
                 : body;
@@ -289,7 +300,7 @@ namespace LastStand.EditorTools.ThirdParty
         public static AnimatorController BuildController(CharacterSpec spec)
         {
             MapAssetFactory.EnsureFolder(AnimationDir);
-            string path = $"{AnimationDir}/AC_{spec.Model}.controller";
+            string path = $"{AnimationDir}/AC_{spec.Id}.controller";
             AssetDatabase.DeleteAsset(path);
             var ac = AnimatorController.CreateAnimatorControllerAtPath(path);
 

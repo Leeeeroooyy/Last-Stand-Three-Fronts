@@ -126,6 +126,9 @@ namespace LastStand.EditorTools.Gameplay
                 // Vesper и Ignara: Ignara стоит на пересозданном AC_Mage; оба занимают места заготовок Vesper и Kael.
                 VesperBuilder.Build();
                 IgnaraBuilder.Build();
+                // Bastion и Morrow: свои аниматоры AC_Bastion и AC_Skeleton_Rogue; занимают места своих заготовок.
+                BastionBuilder.Build();
+                MorrowBuilder.Build();
                 BrandingBuilder.Apply();
                 RefreshVfxCatalog();
                 Debug.Log("[Last Stand] Этап 1 собран: ассеты обновлены, сцена настроена. Нажмите Play.");

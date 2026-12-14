@@ -36,6 +36,11 @@ namespace LastStand.EditorTools.Gameplay
             /// <summary>Свой материал героя (например, оттенок Cantor поверх общей модели), иначе общий M_KK_{Model}.</summary>
             public string Material;
             public Color Tint = Color.white;
+            /// <summary>
+            /// Версия портрета: если готовый PNG нарисован для другой версии (модель героя сменилась), он перерисовывается
+            /// и без force. 0 — не проверяется.
+            /// </summary>
+            public int Revision;
         }
 
         private static readonly Color DawnRim = new Color(1f, 0.78f, 0.42f);
@@ -46,7 +51,13 @@ namespace LastStand.EditorTools.Gameplay
         {
             new Spec { Key = "aurel", Model = "Knight", Texture = "knight_texture.png", Keep = new[] { "1H_Sword", "Badge_Shield" }, Side = Side.Dawn, Rim = DawnRim },
             new Spec { Key = "vesper", Model = "RogueHooded", Texture = "rogue_texture.png", Keep = new[] { "Knife", "Knife_Offhand" }, Side = Side.Dusk, Rim = DuskRim, Yaw = 24f },
-            new Spec { Key = "bastion", Model = "Barbarian", Texture = "barbarian_texture.png", Keep = new[] { "1H_Axe", "Barbarian_Round_Shield" }, Side = Side.Dawn, Rim = DawnRim },
+            // Bastion — модель Knight (как у Aurel), но с ростовым щитом, своим стальным оттенком (как в игре) и холодным контровым светом.
+            new Spec
+            {
+                Key = "bastion", Model = "Knight", Texture = "knight_texture.png", Keep = new[] { "1H_Sword", "Rectangle_Shield" },
+                Side = Side.Dawn, Rim = new Color(0.62f, 0.8f, 1f), Yaw = 26f, Material = "M_KK_Bastion", Tint = new Color(0.78f, 0.84f, 0.95f),
+                Revision = 1
+            },
             new Spec { Key = "lyra", Model = "Mage", Texture = "mage_texture.png", Keep = new[] { "1H_Wand", "Spellbook_open" }, Side = Side.Dawn, Rim = new Color(1f, 0.9f, 0.6f), Yaw = 20f },
             // Cantor — та же модель Barbarian, что у Bastion, но со своим оттенком (как в игре), зелёным контровым
             // светом «хора» и другим ракурсом, чтобы портреты не путались.
@@ -101,7 +112,7 @@ namespace LastStand.EditorTools.Gameplay
             MapAssetFactory.EnsureFolder(Dir);
             foreach (Spec spec in Specs)
             {
-                if (!force && Load(spec.Key) != null && LoadHud(spec.Key) != null)
+                if (!force && Load(spec.Key) != null && LoadHud(spec.Key) != null && IsCurrent(spec))
                     continue;
                 if (AssetDatabase.LoadAssetAtPath<GameObject>($"{ThirdPartyArt.CharactersDir}/{spec.Model}.fbx") == null)
                 {
@@ -227,8 +238,26 @@ namespace LastStand.EditorTools.Gameplay
             }
 
             foreach (string path in new[] { PathFor(spec.Key), HudPathFor(spec.Key) })
+            {
                 ImportSprite(path, 1024);
+                if (spec.Revision > 0 && AssetImporter.GetAtPath(path) is AssetImporter imp && imp.userData != RevisionTag(spec))
+                {
+                    imp.userData = RevisionTag(spec);
+                    imp.SaveAndReimport();
+                }
+            }
             Debug.Log($"[Last Stand] Портрет: {PathFor(spec.Key)} (+ HUD)");
+        }
+
+        private static string RevisionTag(Spec spec) => $"portrait-rev{spec.Revision}";
+
+        /// <summary>Готовый портрет нарисован для текущей версии спецификации (см. <see cref="Spec.Revision"/>).</summary>
+        private static bool IsCurrent(Spec spec)
+        {
+            if (spec.Revision <= 0)
+                return true;
+            AssetImporter imp = AssetImporter.GetAtPath(PathFor(spec.Key));
+            return imp != null && imp.userData == RevisionTag(spec);
         }
 
         /// <summary>Импорт PNG как спрайта UI (портреты, иконки предметов).</summary>
